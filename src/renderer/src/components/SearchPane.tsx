@@ -247,7 +247,12 @@ export function SearchPane({
           </div>
         )}
         {active && client && query && netease ? (
-          <NeteaseSearchResults key={query + ':' + attempt} client={client} query={query} />
+          <NeteaseSearchResults
+            key={query + ':' + attempt}
+            client={client}
+            query={query}
+            librarySongs={songs}
+          />
         ) : null}
       </div>
     </div>

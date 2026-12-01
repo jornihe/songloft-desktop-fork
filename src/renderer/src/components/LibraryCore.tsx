@@ -78,8 +78,18 @@ export function TrackRow({
     <div
       className={`${ROW}${song.hid ? ' hid' : ''}${on ? ' on' : ''}${picked ? ' sel' : ''}`}
       data-sid={song.id}
+      tabIndex={onPlay ? 0 : undefined}
       onClick={(e) => onSelect(song.id, e)}
-      onDoubleClick={onPlay}
+      onDoubleClick={(e) => {
+        if (!(e.target instanceof Element && e.target.closest('button'))) onPlay?.()
+      }}
+      onKeyDown={(e) => {
+        if (onPlay && e.key === 'Enter' && e.target === e.currentTarget) {
+          e.preventDefault()
+          e.stopPropagation()
+          onPlay()
+        }
+      }}
       onContextMenu={(e) => {
         onMore?.(song.id, e)
       }}
@@ -100,7 +110,7 @@ export function TrackRow({
           <span
             className={`badge [&.loc]:bg-[rgba(127,119,221,.13)] [&.loc]:text-accent [&.net]:bg-[rgba(63,158,128,.15)] [&.net]:text-[#3F9E80] items-center inline-flex flex-none text-micro font-semibold h-[13px] justify-center tracking-[.2px] px-[5px] py-0 rounded-ctl ${song.src}`}
           >
-            {song.src === 'loc' ? locLabel || '本地' : '网络'}
+            {song.sourceLabel ?? (song.src === 'loc' ? locLabel || '本地' : '网络')}
           </span>
         </span>
       ) : null}
@@ -136,19 +146,21 @@ export function TrackRow({
                   <Icon name="i-heart" />
                 </button>
               </Tooltip>
-              <Tooltip content="更多操作">
-                <button
-                  className={`rowbtn ${RB}`}
-                  aria-haspopup="menu"
-                  aria-expanded={moreId === song.id ? 'true' : undefined}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onMore?.(song.id, e)
-                  }}
-                >
-                  <Icon name="i-more" />
-                </button>
-              </Tooltip>
+              {onMore ? (
+                <Tooltip content="更多操作">
+                  <button
+                    className={`rowbtn ${RB}`}
+                    aria-haspopup="menu"
+                    aria-expanded={moreId === song.id ? 'true' : undefined}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onMore(song.id, e)
+                    }}
+                  >
+                    <Icon name="i-more" />
+                  </button>
+                </Tooltip>
+              ) : null}
             </>
           )}
         </span>

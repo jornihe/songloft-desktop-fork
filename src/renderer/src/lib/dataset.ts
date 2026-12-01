@@ -12,6 +12,7 @@ export type SongRow = {
   lang?: string
   st?: string
   src?: 'loc' | 'net'
+  sourceLabel?: string
   f: string
   d: string
   p?: string
