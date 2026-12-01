@@ -1,5 +1,6 @@
 import { ApiError, type ApiClient } from './client'
 import { getSong } from './endpoints'
+import type { Song } from '@shared/types'
 
 export const NETEASE_PLUGIN = 'daily-recommendation'
 const ROUTE = '/jsplugin/' + NETEASE_PLUGIN + '/netease'
@@ -14,6 +15,30 @@ export interface NeteaseTrack {
   album: string
   cover: string
   duration: number
+}
+
+export function neteaseSongId(song: Song): number | undefined {
+  if (song.plugin_entry_path !== NETEASE_PLUGIN || !song.source_data) return undefined
+  try {
+    const source = JSON.parse(song.source_data) as { id?: unknown } | null
+    const id = source?.id
+    if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) return id
+  } catch {
+    // 旧曲库记录可能缺少完整音源数据。
+  }
+  return undefined
+}
+
+export async function getNeteaseQuality(client: ApiClient, ids: number[], signal: AbortSignal) {
+  const { tracks } = await client.request<{
+    tracks: { id: number; format: string; bitrate?: number }[]
+  }>(ROUTE + '/quality', {
+    method: 'POST',
+    body: { ids },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(7_000)]),
+    serviceLoginError: LOGIN_REQUIRED
+  })
+  return new Map(tracks.map((track) => [track.id, track]))
 }
 
 export async function searchNetease(client: ApiClient, keyword: string, signal: AbortSignal) {

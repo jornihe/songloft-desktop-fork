@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { Song as ServerSong } from '@shared/types'
 import { getSongs } from '@/api/endpoints'
-import { NETEASE_PLUGIN } from '@/api/netease'
+import { getNeteaseQuality, neteaseSongId, NETEASE_PLUGIN } from '@/api/netease'
 import { useSongRows } from '@/lib/use-song-rows'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
@@ -78,13 +78,37 @@ export function SearchPane({
       return
     }
     let cancelled = false
+    const controller = new AbortController()
     setState('loading')
     setError('')
     getSongs(client, { keyword: query, limit: 500 })
-      .then((res) => {
+      .then(async (res) => {
         if (cancelled) return
-        setSongs(res.songs)
+        const sourceIds = res.songs.map(neteaseSongId)
+        const ids = [...new Set(sourceIds.filter((id) => id !== undefined))]
+        const rows = res.songs.map((song, index) =>
+          sourceIds[index] === undefined ? song : { ...song, format: '', bit_rate: 0 }
+        )
+        setSongs(rows)
         setState('done')
+        for (let offset = 0; offset < ids.length; offset += 24) {
+          const formats = await getNeteaseQuality(
+            client,
+            ids.slice(offset, offset + 24),
+            controller.signal
+          ).catch(() => null)
+          if (cancelled || !formats) return
+          if (!formats.size) continue
+          setSongs((currentSongs) =>
+            currentSongs.map((song) => {
+              const neteaseId = neteaseSongId(song)
+              const quality = neteaseId === undefined ? undefined : formats.get(neteaseId)
+              return quality
+                ? { ...song, format: quality.format, bit_rate: quality.bitrate ?? 0 }
+                : song
+            })
+          )
+        }
       })
       .catch((e: unknown) => {
         if (cancelled) return
@@ -95,6 +119,7 @@ export function SearchPane({
     return () => {
       // 换词/重试/卸载时作废旧响应，避免慢请求覆盖新结果
       cancelled = true
+      controller.abort()
     }
   }, [active, client, query, attempt])
 

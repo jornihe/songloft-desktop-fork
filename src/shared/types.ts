@@ -35,6 +35,8 @@ export const FACET_LABELS: Record<FacetField, string> = {
 }
 
 export interface Song {
+  plugin_entry_path?: string
+  source_data?: string
   id: number
   type: SongType
   title: string
