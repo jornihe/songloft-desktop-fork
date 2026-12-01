@@ -29,6 +29,7 @@ import { PlaylistMetaModal } from './ui/PlaylistMetaModal'
 export type Playlist = {
   key: string
   name: string
+  displayName?: string
   songCount: number
   meta: string
   cv: number
@@ -524,7 +525,7 @@ export function PlaylistDetail({
             </button>
           </Tooltip>
           <div className="pd-title font-bold leading-[1.25] mt-[1px] text-head text-ink tracking-[.2px] truncate">
-            {playlist.name}
+            {playlist.displayName ?? playlist.name}
           </div>
           <div className="pd-sub mt-[3px] text-label text-ink-3">{sub}</div>
           <div className="items-center flex flex-none flex-wrap gap-1.5 mt-[9px]">

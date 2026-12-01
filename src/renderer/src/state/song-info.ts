@@ -48,6 +48,8 @@ export const useSongInfo = create<SongInfoState>((set) => ({
     })
 }))
 
+const overlays = new WeakMap<Song, { info: Song; merged: Song }>()
+
 /**
  * 用最新一份覆盖手头副本的所有字段；没有记录就用原对象（引用不变）。
  *
@@ -57,5 +59,12 @@ export const useSongInfo = create<SongInfoState>((set) => ({
  */
 export function songInfoOf(song: Song, byId?: Record<number, Song>): Song {
   const info = (byId ?? useSongInfo.getState().byId)[song.id]
-  return info && info !== song ? { ...song, ...info } : song
+  if (!info || info === song) return song
+
+  // Zustand 的订阅会重复读取当前歌曲；同一对输入必须得到同一份快照。
+  const cached = overlays.get(song)
+  if (cached?.info === info) return cached.merged
+  const merged = { ...song, ...info }
+  overlays.set(song, { info, merged })
+  return merged
 }

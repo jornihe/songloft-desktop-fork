@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { LibraryStats, Song } from '@shared/types'
-import { playlistGroup } from '@shared/playlist'
+import { isNeteaseDailyPlaylist, playlistGroup } from '@shared/playlist'
 import { getLibraryStats, getSong, getSongs } from '@/api/endpoints'
 import { markFresh, useStaleReload } from '@/lib/stale'
 import { resolveRecentSongs } from '@/lib/recent'
@@ -219,22 +219,9 @@ export function HomePane({
   const recentRoute = { name: 'recent' } as const
   const favoriteRoute = { name: 'favorites' } as const
   const localDaily = userPlaylists.find((item) => playlistGroup(item) === 'daily')
-  const neteaseDaily = userPlaylists.find((item) =>
-    item.description?.startsWith('按网易云账号个人日推的顺序')
-  )
+  const neteaseDaily = userPlaylists.find(isNeteaseDailyPlaylist)
   const latestTrack = recent[0]
   const features = [
-    ...(localDaily
-      ? [
-          {
-            label: '本地日推',
-            caption: `${localDaily.song_count} 首`,
-            cover: localDaily.cover_url ?? undefined,
-            icon: 'i-shuffle',
-            activate: () => onOpenPlaylist(localDaily.id)
-          }
-        ]
-      : []),
     ...(neteaseDaily
       ? [
           {
@@ -243,6 +230,17 @@ export function HomePane({
             cover: neteaseDaily.cover_url ?? undefined,
             icon: 'i-shuffle',
             activate: () => onOpenPlaylist(neteaseDaily.id)
+          }
+        ]
+      : []),
+    ...(localDaily
+      ? [
+          {
+            label: '本地日推',
+            caption: `${localDaily.song_count} 首`,
+            cover: localDaily.cover_url ?? undefined,
+            icon: 'i-shuffle',
+            activate: () => onOpenPlaylist(localDaily.id)
           }
         ]
       : []),

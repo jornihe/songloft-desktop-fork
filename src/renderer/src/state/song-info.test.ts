@@ -26,6 +26,23 @@ describe('歌曲信息集中状态', () => {
     expect(queued.cover_url).toBe('old.jpg')
   })
 
+  it('收藏和历史回填后，当前歌曲快照在元数据再次变化前保持同一引用', () => {
+    const queued = fakeSong(1, 'old.jpg')
+    useSongInfo.getState().putAll([fakeSong(1, 'new.jpg')])
+    const snapshot = songInfoOf(queued)
+    expect(snapshot.cover_url).toBe('new.jpg')
+    expect(songInfoOf(queued)).toBe(snapshot)
+
+    useSongInfo.getState().putAll([fakeSong(2, 'other.jpg')])
+    expect(songInfoOf(queued)).toBe(snapshot)
+
+    useSongInfo.getState().putAll([fakeSong(1, 'updated.jpg')])
+    const updated = songInfoOf(queued)
+    expect(updated).not.toBe(snapshot)
+    expect(updated.cover_url).toBe('updated.jpg')
+    expect(songInfoOf(queued)).toBe(updated)
+  })
+
   it('putAll 批量写入，后写的覆盖先写的', () => {
     useSongInfo.getState().putAll([fakeSong(1, 'a.jpg'), fakeSong(2, null)])
     useSongInfo.getState().putAll([fakeSong(1, 'b.jpg')])

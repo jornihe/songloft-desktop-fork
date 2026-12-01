@@ -54,6 +54,10 @@ export function isFavoritePlaylist(playlist: Playlist, tagId: number | null): bo
   return tagId != null && playlist.labels.includes('tag:' + tagId)
 }
 
+export function isNeteaseDailyPlaylist(playlist: Pick<Playlist, 'description'>): boolean {
+  return playlist.description?.trimStart().startsWith('按网易云账号个人日推的顺序') ?? false
+}
+
 export function playlistGroup(
   playlist: Playlist,
   favoriteTagId: number | null = null
@@ -66,7 +70,7 @@ export function playlistGroup(
   const neteaseSync = /^网易云音乐歌单 ID \d+$/u.test(description)
   if (
     neteaseSync ||
-    description.startsWith('按网易云账号个人日推的顺序') ||
+    isNeteaseDailyPlaylist(playlist) ||
     description.startsWith('来自喜马拉雅 · ') ||
     playlist.labels.some((label) => ['imported', 'synced'].includes(label))
   ) {

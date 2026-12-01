@@ -21,7 +21,12 @@ import { addRadios, deleteSong, getFacets, getSongs } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLibrary } from '@/state/useLibrary'
 import { isDeletablePlaylist, usePlaylists } from '@/state/usePlaylists'
-import { isFavoritePlaylist, isUserPlaylist, playlistGroup } from '@shared/playlist'
+import {
+  isFavoritePlaylist,
+  isNeteaseDailyPlaylist,
+  isUserPlaylist,
+  playlistGroup
+} from '@shared/playlist'
 import { useSongInfo } from '@/state/song-info'
 import { useSettings } from '@/state/useSettings'
 import { usePaneView } from '@/state/usePaneView'
@@ -1950,7 +1955,11 @@ export function PlaylistsPane({
     return (
       <PlaylistDetail
         key={detail.key}
-        playlist={{ ...detail, songCount: detail.pl.song_count }}
+        playlist={{
+          ...detail,
+          displayName: isNeteaseDailyPlaylist(detail.pl) ? '每日推荐' : undefined,
+          songCount: detail.pl.song_count
+        }}
         pinned={detail.pinned}
         playlistFavorite={detail.favorite}
         savingFavorite={savingFavorites.has(detail.pl.id)}
