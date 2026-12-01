@@ -218,19 +218,31 @@ export function HomePane({
   const playlistsRoute = { name: 'playlists' } as const
   const recentRoute = { name: 'recent' } as const
   const favoriteRoute = { name: 'favorites' } as const
-  const daily =
-    userPlaylists.find((item) => item.description?.startsWith('按网易云账号个人日推的顺序')) ??
-    userPlaylists.find((item) => playlistGroup(item) === 'daily')
+  const localDaily = userPlaylists.find((item) => playlistGroup(item) === 'daily')
+  const neteaseDaily = userPlaylists.find((item) =>
+    item.description?.startsWith('按网易云账号个人日推的顺序')
+  )
   const latestTrack = recent[0]
   const features = [
-    ...(daily
+    ...(localDaily
       ? [
           {
-            label: '每日推荐',
-            caption: daily.name,
-            cover: daily.cover_url ?? undefined,
+            label: '本地每日推荐',
+            caption: `${localDaily.song_count} 首`,
+            cover: localDaily.cover_url ?? undefined,
             icon: 'i-shuffle',
-            activate: () => onOpenPlaylist(daily.id)
+            activate: () => onOpenPlaylist(localDaily.id)
+          }
+        ]
+      : []),
+    ...(neteaseDaily
+      ? [
+          {
+            label: '网易云每日推荐',
+            caption: `${neteaseDaily.song_count} 首`,
+            cover: neteaseDaily.cover_url ?? undefined,
+            icon: 'i-shuffle',
+            activate: () => onOpenPlaylist(neteaseDaily.id)
           }
         ]
       : []),
