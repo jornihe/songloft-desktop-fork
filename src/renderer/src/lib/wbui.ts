@@ -33,6 +33,9 @@ export const GM =
 /** 次级按钮（语义类 + 一层浅底）：写进常量而不是 JSX 字面量，lint:class 的 D 规则盯的是前者 */
 export const BTN_SOFT = 'btn-soft bg-surface-2'
 
+export const SEGMENT =
+  'segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-[13px] [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl'
+
 export const RMI =
   '[&.danger:hover]:bg-[rgba(217,112,107,.11)] [&.danger]:text-[#C8625C] [&.danger_.icon]:text-[#C8625C] [&.on]:text-accent [&.on_.icon]:text-accent [&.on_.icon]:fill-current [&:hover_.icon]:text-accent [&_.icon]:text-ink-3 [&_.icon]:duration-150 [&_.icon]:h-[13px] [&_.icon]:transition-all [&_.icon]:w-[13px] [&_span]:min-w-0 [&_span]:overflow-hidden [&_span]:text-ellipsis [&_span]:whitespace-nowrap items-center text-ink-2 flex duration-100 text-label gap-[9px] hover:bg-surface-2 hover:text-ink px-2 py-1.5 rounded-md text-left transition-all w-full'
 export const RMH =

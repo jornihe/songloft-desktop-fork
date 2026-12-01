@@ -123,9 +123,9 @@ function TrackAddMenu({
         <Icon name="i-list-add" />
         <span className="min-w-0">
           <span className="block">加入当前歌单</span>
-          <small className="block max-w-40 truncate text-label text-ink-2" title={playlist?.name}>
-            {canAddToPlaylist ? playlist.name : '请先打开一张歌单'}
-          </small>
+          {!canAddToPlaylist ? (
+            <small className="block text-label text-ink-2">请先打开一张歌单</small>
+          ) : null}
         </span>
       </button>
     </div>

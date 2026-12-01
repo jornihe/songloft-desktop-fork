@@ -15,7 +15,7 @@ import {
   useLocalFiles,
   LOCAL_CONTEXT
 } from '@/state/useLocalFiles'
-import { PLC, PLART, RMI, RMH } from '@/lib/wbui'
+import { PLC, PLART, RMI, RMH, SEGMENT } from '@/lib/wbui'
 import { gradOf } from '@/lib/grad-of'
 import { addRadios, deleteSong, getFacets, getSongs } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
@@ -36,6 +36,7 @@ import { toast as pushToast } from '@/state/useToasts'
 import { useUi, type LibraryFocus, type LibraryRoute } from '@/state/useUi'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
+import { PageHeading } from './ui/PageHeading'
 import { Tooltip } from './ui/Tooltip'
 import { PlaylistMetaModal } from './ui/PlaylistMetaModal'
 import { LibraryList } from './LibraryCore'
@@ -67,13 +68,6 @@ const LIST_CONTENT = 'content on gap-3.5 min-h-full relative'
  *  这里 flex-1 撑满内容壳，数据多于视口时随内容一起长高。
  *  列表模式表头吸顶由 .lt 的 lt-head sticky top-0 对 page-keep 生效。 */
 const PAGE_SCROLL = 'flex-1 flex flex-col gap-3.5 relative'
-const VHEAD = 'vhead items-end flex flex-none gap-4 justify-between'
-const V_TITLE = 'vh-title text-ink text-head font-bold tracking-[.2px]'
-const V_SUB = 'vh-sub text-ink-3 text-label mt-[3px]'
-const LNK =
-  'lnk [&.icobtn.on]:bg-accent-soft [&.icobtn.on]:text-accent [&.icobtn.on_.icon]:text-accent [&.icobtn]:px-1.5 [&.icobtn]:py-[3px] [&.icobtn_.icon]:h-[13px] [&.icobtn_.icon]:w-[13px] [&:hover_.icon]:text-accent [&_.icon]:text-ink-3 [&_.icon]:duration-150 [&_.icon]:h-3 [&_.icon]:transition-all [&_.icon]:w-3 items-center text-ink-2 flex duration-150 text-label gap-[5px] hover:bg-surface-2 hover:text-ink px-[7px] py-[3px] rounded-ctl transition-all whitespace-nowrap'
-const SEG =
-  'segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-[13px] [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl'
 
 function useSelection() {
   const [current, setCurrent] = useState<string | null>(null)
@@ -1122,54 +1116,31 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   return (
     <div ref={paneRef} className={LIST_CONTENT} data-pane={src === 'radio' ? 'radio' : 'library'}>
       <div className={PAGE_SCROLL}>
-        <div className={VHEAD}>
-          <div>
-            <div className={V_TITLE}>{src === 'radio' ? '电台' : '曲库'}</div>
-            <div className={V_SUB}>
-              {keyword ? `搜索「${keyword}」 · ${visibleTotal} 首` : subTxt}
-            </div>
-          </div>
-          <div className="vh-acts [&_.vsw]:ml-0 items-center flex flex-none gap-2">
-            {acts
-              .filter((action) => !isFacetIndex || action.text !== '播放全部')
-              .map((a) => (
-                <button
-                  key={a.text}
-                  className={
-                    (a.solid ? 'btn-solid' : 'btn-soft') + (a.solid && localEmpty ? ' is-off' : '')
-                  }
-                  onClick={() => actClick(a.text)}
-                >
-                  {a.icon ? <Icon name={a.icon} /> : null}
-                  {a.text}
-                </button>
-              ))}
-          </div>
-        </div>
-
-        {src !== 'radio' ? (
-          <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="曲库浏览">
-            <span className="text-ink-3 text-label">浏览</span>
-            <div className={`${SEG} flex-wrap`}>
-              {LIBRARY_CATEGORIES.map(({ id, label }) => (
-                <button
-                  key={id}
-                  className={!isFolders && category === id ? 'active' : ''}
-                  aria-pressed={!isFolders && category === id}
-                  onClick={() => chooseCategory(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
+        <PageHeading
+          title={src === 'radio' ? '电台' : '曲库'}
+          subtitle={keyword ? `搜索「${keyword}」 · ${visibleTotal} 首` : subTxt}
+          actions={acts
+            .filter((action) => !isFacetIndex || action.text !== '播放全部')
+            .map((a) => (
+              <button
+                key={a.text}
+                className={
+                  (a.solid ? 'btn-solid' : 'btn-soft') + (a.solid && localEmpty ? ' is-off' : '')
+                }
+                onClick={() => actClick(a.text)}
+              >
+                {a.icon ? <Icon name={a.icon} /> : null}
+                {a.text}
+              </button>
+            ))}
+        />
 
         {canSearchLibrary ? (
-          <div className="field-search w-fit">
+          <div className="field-search h-9 w-full max-w-xl">
             <Icon name="i-search" />
             <input
               type="search"
+              className="text-ui"
               aria-label="搜索曲库"
               placeholder="在曲库中搜索"
               value={searchInput}
@@ -1183,9 +1154,23 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
           </div>
         ) : null}
 
-        <div className="lib-bar items-center flex flex-none flex-wrap gap-2 min-h-6">
+        <div className="lib-bar items-center flex flex-none flex-wrap gap-x-4 gap-y-2 min-h-6">
+          {src !== 'radio' ? (
+            <div className={`${SEGMENT} flex-wrap`} role="group" aria-label="曲库浏览">
+              {LIBRARY_CATEGORIES.map(({ id, label }) => (
+                <button
+                  key={id}
+                  className={!isFolders && category === id ? 'active' : ''}
+                  aria-pressed={!isFolders && category === id}
+                  onClick={() => chooseCategory(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           {src === 'radio' ? (
-            <div className={SEG} role="group" aria-label="电台范围">
+            <div className={SEGMENT} role="group" aria-label="电台范围">
               <button
                 className={!onlyFavoriteStations ? 'active' : ''}
                 onClick={() => setOnlyFavoriteStations(false)}
@@ -1201,38 +1186,35 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
             </div>
           ) : null}
           {authed && src !== 'radio' ? (
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="音源">
-              <span className="text-ink-3 text-label">来源</span>
-              <div className={`lib-src ${SEG} flex-wrap`}>
-                {LIBRARY_SOURCES.map((source) => {
-                  const selected =
-                    source.route === 'library'
-                      ? src === 'server' && sub === source.sub
-                      : src === source.route
-                  return (
-                    <button
-                      key={source.id}
-                      className={selected ? 'active' : ''}
-                      aria-pressed={selected}
-                      title={source.id === 'local' ? '这台电脑打开的音频文件' : undefined}
-                      onClick={() => {
-                        setSub(source.sub)
-                        if (source.route === 'library' && focus) {
-                          navigate({
-                            name: 'library',
-                            focus,
-                            source:
-                              source.sub === 1 ? 'local' : source.sub === 2 ? 'remote' : undefined
-                          })
-                        } else navigate({ name: source.route })
-                        openEntry('')
-                      }}
-                    >
-                      {source.label}
-                    </button>
-                  )
-                })}
-              </div>
+            <div className={`lib-src ${SEGMENT} flex-wrap`} role="group" aria-label="音源">
+              {LIBRARY_SOURCES.map((source) => {
+                const selected =
+                  source.route === 'library'
+                    ? src === 'server' && sub === source.sub
+                    : src === source.route
+                return (
+                  <button
+                    key={source.id}
+                    className={selected ? 'active' : ''}
+                    aria-pressed={selected}
+                    title={source.id === 'local' ? '这台电脑打开的音频文件' : undefined}
+                    onClick={() => {
+                      setSub(source.sub)
+                      if (source.route === 'library' && focus) {
+                        navigate({
+                          name: 'library',
+                          focus,
+                          source:
+                            source.sub === 1 ? 'local' : source.sub === 2 ? 'remote' : undefined
+                        })
+                      } else navigate({ name: source.route })
+                      openEntry('')
+                    }}
+                  >
+                    {source.label}
+                  </button>
+                )
+              })}
             </div>
           ) : null}
 
@@ -2009,19 +1991,31 @@ export function PlaylistsPane({
       data-pane="playlists"
       data-phid={showHidden ? 'show' : 'hide'}
     >
-      <div className="vhead flex-none flex flex-col gap-3.5">
-        <div className="items-end flex gap-4 justify-between">
-          <div>
-            <div className={V_TITLE}>歌单</div>
-            <div className={V_SUB}>
-              {authStatus !== 'authenticated'
-                ? '未连接服务器'
-                : `${listedCards.length} 个歌单 · 共 ${totalSongs} 首`}
-            </div>
-          </div>
-          <div className="vh-acts items-center flex flex-none gap-2">
+      <PageHeading
+        title="歌单"
+        subtitle={
+          authStatus !== 'authenticated'
+            ? '未连接服务器'
+            : `${listedCards.length} 个歌单 · 共 ${totalSongs} 首`
+        }
+        actions={
+          <>
+            <Tooltip content="显示隐藏歌单">
+              <button
+                type="button"
+                className="btn-soft aspect-square justify-center px-0 aria-pressed:bg-accent-soft aria-pressed:text-accent"
+                aria-pressed={showHidden}
+                onClick={() => {
+                  const next = !showHidden
+                  setShowHidden(next)
+                  void load({ silent: true, includeHidden: next })
+                }}
+              >
+                <Icon name={showHidden ? 'i-eye' : 'i-eye-off'} />
+              </button>
+            </Tooltip>
             <button
-              className="btn-soft bg-surface-2"
+              className="btn-soft"
               onClick={refresh}
               disabled={authStatus !== 'authenticated'}
             >
@@ -2036,56 +2030,41 @@ export function PlaylistsPane({
               <Icon name="i-plus" />
               新建歌单
             </button>
+          </>
+        }
+      />
+      <div className="pl-bar items-center flex flex-none flex-wrap gap-2">
+        <input
+          type="search"
+          aria-label="查找歌单"
+          placeholder="查找歌单"
+          value={playlistSearch}
+          onChange={(event) => {
+            setPlaylistSearch(event.target.value)
+            setSelected(new Set())
+          }}
+          className="bg-surface-2 text-ink border-line rounded-md border px-3 py-1.5 text-ui w-full max-w-72"
+        />
+        {selected.size ? (
+          <div className="pl-selbar items-center flex flex-none gap-2 mr-auto">
+            <span className="text-ink-2 text-label whitespace-nowrap">
+              已选 <b className="text-accent tabular-nums">{selected.size}</b> 项
+            </span>
+            <button
+              className="lnk [&:hover_.icon]:text-ink items-center text-ink-3 flex duration-150 text-label hover:text-ink px-1.5 py-[3px] rounded-ctl transition-all"
+              onClick={() => setSelected(new Set())}
+            >
+              取消选择
+            </button>
+            <button
+              className="[&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#D9706B] border-transparent border-solid border text-white flex duration-150 flex-none leading-[1.3] text-label gap-1.5 hover:brightness-[1.07] px-3 py-[3px] rounded-pill shadow-[0_2px_6px_rgba(217,112,107,.3)] transition-all"
+              onClick={() => setDelReq([...selected])}
+            >
+              <Icon name="i-trash" />
+              删除
+            </button>
           </div>
-        </div>
-        <div className="pl-bar items-center flex flex-none flex-wrap gap-2">
-          <input
-            type="search"
-            aria-label="查找歌单"
-            placeholder="查找歌单"
-            value={playlistSearch}
-            onChange={(event) => {
-              setPlaylistSearch(event.target.value)
-              setSelected(new Set())
-            }}
-            className="bg-surface-2 text-ink border-line rounded-md border px-3 py-1.5 text-ui w-full max-w-72"
-          />
-          {selected.size ? (
-            <div className="pl-selbar items-center flex flex-none gap-2 mr-auto">
-              <span className="text-ink-2 text-label whitespace-nowrap">
-                已选 <b className="text-accent tabular-nums">{selected.size}</b> 项
-              </span>
-              <button
-                className="lnk [&:hover_.icon]:text-ink items-center text-ink-3 flex duration-150 text-label hover:text-ink px-1.5 py-[3px] rounded-ctl transition-all"
-                onClick={() => setSelected(new Set())}
-              >
-                取消选择
-              </button>
-              <button
-                className="[&_.icon]:h-3 [&_.icon]:w-3 items-center bg-[#D9706B] border-transparent border-solid border text-white flex duration-150 flex-none leading-[1.3] text-label gap-1.5 hover:brightness-[1.07] px-3 py-[3px] rounded-pill shadow-[0_2px_6px_rgba(217,112,107,.3)] transition-all"
-                onClick={() => setDelReq([...selected])}
-              >
-                <Icon name="i-trash" />
-                删除
-              </button>
-            </div>
-          ) : null}
-          <div className="pl-tools items-center flex flex-none gap-0.5 ml-auto">
-            <Tooltip content="显示隐藏歌单">
-              <button
-                className={`${LNK} icobtn${showHidden ? ' on' : ''}`}
-                onClick={() => {
-                  const next = !showHidden
-                  setShowHidden(next)
-                  // 开关带着条件去取：后端默认排除 hidden，显示隐藏时必须带 includeHidden
-                  void load({ silent: true, includeHidden: next })
-                }}
-              >
-                <Icon name={showHidden ? 'i-eye' : 'i-eye-off'} />
-              </button>
-            </Tooltip>
-          </div>
-        </div>
+        ) : null}
       </div>
       {authStatus !== 'authenticated' ? (
         <div className={LIB_EMPTY}>
@@ -2680,57 +2659,61 @@ export function RecentPane({ active = true }: { active?: boolean }) {
   return (
     <div className={LIST_CONTENT} data-pane="recent">
       <div className={PAGE_SCROLL}>
-        <div className={VHEAD}>
-          <div>
-            <div className={V_TITLE}>最近播放</div>
-            <div className={V_SUB}>
+        <PageHeading
+          title="最近播放"
+          subtitle={
+            <>
               {loadingRec
                 ? '正在读取…'
                 : empty
                   ? '还没有记录'
                   : '已加载 ' + inf.loaded + ' / ' + recordCount + ' 首'}{' '}
               · 记录只留在本机
-            </div>
-          </div>
-          <div className="vh-acts [&_.vsw]:ml-0 items-center flex flex-none gap-2">
-            <div className={LIB_VSW} id="rc-vsw">
-              <Tooltip content="列表视图">
-                <button className={view === 'list' ? 'on' : ''} onClick={() => chooseView('list')}>
-                  <Icon name="i-list-music" />
+            </>
+          }
+          actions={
+            <>
+              <div className={LIB_VSW} id="rc-vsw">
+                <Tooltip content="列表视图">
+                  <button
+                    className={view === 'list' ? 'on' : ''}
+                    onClick={() => chooseView('list')}
+                  >
+                    <Icon name="i-list-music" />
+                  </button>
+                </Tooltip>
+                <Tooltip content="缩略图视图">
+                  <button
+                    className={view === 'grid' ? 'on' : ''}
+                    onClick={() => chooseView('grid')}
+                  >
+                    <Icon name="i-grid" />
+                  </button>
+                </Tooltip>
+              </div>
+              <Tooltip content="刷新播放记录">
+                <button className="btn-soft" aria-label="刷新播放记录" onClick={() => loadRecent()}>
+                  <Icon name="i-refresh" /> 刷新
                 </button>
               </Tooltip>
-              <Tooltip content="缩略图视图">
-                <button className={view === 'grid' ? 'on' : ''} onClick={() => chooseView('grid')}>
-                  <Icon name="i-grid" />
+              {!authed ? (
+                <button
+                  className="btn-soft"
+                  aria-label="刷新元数据"
+                  onClick={() => {
+                    useLocalFiles.getState().refreshMetadata(recRaw.map((song) => song.id))
+                    notify('已重新读取本地元数据')
+                  }}
+                >
+                  刷新元数据
                 </button>
-              </Tooltip>
-            </div>
-            <Tooltip content="刷新播放记录">
-              <button
-                className={`${LIB_LNK} icobtn`}
-                aria-label="刷新播放记录"
-                onClick={() => loadRecent()}
-              >
-                <Icon name="i-refresh" />
+              ) : null}
+              <button className="btn-soft" onClick={clearRecent}>
+                清空记录
               </button>
-            </Tooltip>
-            {!authed ? (
-              <button
-                className="btn-soft"
-                aria-label="刷新元数据"
-                onClick={() => {
-                  useLocalFiles.getState().refreshMetadata(recRaw.map((song) => song.id))
-                  notify('已重新读取本地元数据')
-                }}
-              >
-                刷新元数据
-              </button>
-            ) : null}
-            <button className="btn-soft" onClick={clearRecent}>
-              清空记录
-            </button>
-          </div>
-        </div>
+            </>
+          }
+        />
         <div className="lib-body flex grow shrink-0 flex-col">
           {empty ? (
             <div className="lib-empty [&_.icon]:h-7 [&_.icon]:opacity-42 [&_.icon]:w-7 [&_b]:text-ink-2 [&_b]:text-body [&_b]:font-semibold [&_span]:text-ink-3 [&_span]:text-label items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center">

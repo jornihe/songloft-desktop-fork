@@ -488,6 +488,12 @@
   .btn-solid {
     @apply [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all;
   }
+  .vh-acts > :is(.btn-soft, .btn-solid, .vsw) {
+    @apply h-7;
+  }
+  .vh-acts > .vsw {
+    @apply ml-0;
+  }
 
   /* 缺省封面样品色（2026-11-28 二次修正：对齐原型稿 music-player-designs.html 的
      g1..g4 原版视觉——135° 双色渐变底 + 右上 68%/18% 柔和白光 (.30 淡出到 62%)，

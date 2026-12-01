@@ -6,7 +6,7 @@ import { localWeekStart, nextLocalDay, useLocalDay, withinPeriod } from '@/lib/l
 import { markFresh, useStaleReload } from '@/lib/stale'
 import { useSelectAllShortcut } from '@/lib/use-select-all-shortcut'
 import { useSongRows } from '@/lib/use-song-rows'
-import { RMI } from '@/lib/wbui'
+import { RMI, SEGMENT } from '@/lib/wbui'
 import { useAuth } from '@/state/useAuth'
 import { setLocalFileFavorite, useLocalFiles } from '@/state/useLocalFiles'
 import { usePaneView } from '@/state/usePaneView'
@@ -20,6 +20,7 @@ import { LibraryList } from './LibraryCore'
 import { LibraryFacetIndex, localFacetValue, type LibraryFacet } from './LibraryFacetIndex'
 import { SelectionBar } from './SelectionBar'
 import { Icon } from './ui/Icon'
+import { PageHeading } from './ui/PageHeading'
 import { menuKeys, ptRect, useRmenu, type RmenuState } from './rmenu'
 
 const SOURCES = [
@@ -39,10 +40,6 @@ type Source = (typeof SOURCES)[number]['id']
 type Category = (typeof FACETS)[number]['id']
 const EMPTY: Song[] = []
 const CONTEXT = { type: '收藏', key: 'liked' }
-const ACTIVE_CHIP = 'bg-surface text-accent font-semibold'
-const INACTIVE_CHIP = 'text-ink-3 hover:text-ink'
-const chip = (active: boolean) =>
-  `whitespace-nowrap rounded-ctl px-2.5 py-1 text-ui ${active ? ACTIVE_CHIP : INACTIVE_CHIP}`
 
 function sourceOf(song: Song): Exclude<Source, 'all'> {
   if (isLocalFileSong(song)) return 'local'
@@ -251,66 +248,58 @@ function FavoritesContent({
 
   return (
     <section className="content on relative min-h-full gap-3.5" data-pane="liked">
-      <header className="vhead flex items-center justify-between gap-3">
-        <div>
-          <h1 className="vh-title text-head font-bold text-ink">{title}</h1>
-          <p className="vh-sub mt-1 text-label text-ink-3">
-            {loading && !songs.length
-              ? '正在读取收藏…'
-              : `${weekOnly ? '本周' : '共'} ${counts.sources.all} 首 · ${counts.artists} 位艺术家 · ${counts.genres} 种曲风`}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {client ? (
-            <button className="btn-soft" disabled={loading} onClick={() => void load()}>
-              刷新
-            </button>
-          ) : null}
-          {tracks.length > 0 && !indexOpen ? (
-            <button className="btn-solid" onClick={() => play(tracks)}>
-              <Icon name="i-play" /> 播放全部
-            </button>
-          ) : null}
-        </div>
-      </header>
-      <div className="flex flex-wrap items-center gap-3">
-        <div
-          role="group"
-          aria-label="收藏来源"
-          className="lib-src flex w-fit items-center gap-0.5 rounded-ctl border border-line bg-surface-2 p-0.5"
-        >
-          {SOURCES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={source === item.id}
-              className={chip(source === item.id)}
-              onClick={() => {
-                setSource(item.id)
-                chooseEntry('')
-              }}
-            >
-              {item.label} <span className="text-label opacity-70">{counts.sources[item.id]}</span>
-            </button>
-          ))}
-        </div>
-        <div
-          role="group"
-          aria-label="收藏分类"
-          className="flex w-fit items-center gap-0.5 rounded-ctl border border-line bg-surface-2 p-0.5"
-        >
+      <PageHeading
+        title={title}
+        subtitle={
+          loading && !songs.length
+            ? '正在读取收藏…'
+            : `${weekOnly ? '本周' : '共'} ${counts.sources.all} 首 · ${counts.artists} 位艺术家 · ${counts.genres} 种曲风`
+        }
+        actions={
+          <>
+            {client ? (
+              <button className="btn-soft" disabled={loading} onClick={() => void load()}>
+                <Icon name="i-refresh" /> 刷新
+              </button>
+            ) : null}
+            {tracks.length > 0 && !indexOpen ? (
+              <button className="btn-solid" onClick={() => play(tracks)}>
+                <Icon name="i-play" /> 播放全部
+              </button>
+            ) : null}
+          </>
+        }
+      />
+      <div className="flex flex-none flex-wrap items-center gap-x-4 gap-y-2 min-h-6">
+        <div role="group" aria-label="收藏分类" className={`${SEGMENT} flex-wrap`}>
           {FACETS.map((item) => (
             <button
               key={item.id}
               type="button"
               aria-pressed={category === item.id}
-              className={chip(category === item.id)}
+              className={category === item.id ? 'active' : ''}
               onClick={() => {
                 setCategory(item.id)
                 chooseEntry('')
               }}
             >
               {item.label}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="收藏来源" className={`lib-src ${SEGMENT} flex-wrap`}>
+          {SOURCES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={source === item.id}
+              className={source === item.id ? 'active' : ''}
+              onClick={() => {
+                setSource(item.id)
+                chooseEntry('')
+              }}
+            >
+              {item.label} <span className="text-label opacity-70">{counts.sources[item.id]}</span>
             </button>
           ))}
         </div>
