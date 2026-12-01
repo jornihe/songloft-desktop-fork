@@ -294,7 +294,7 @@ export function ExtendedMode({
     // ★ 原型这里自己画的是整张 .win 卡片（设计稿里一屏一个窗体）；
     //   真实应用外面已经有一层 .win，所以只留「铺满内容面」的职责。
     <div className="bg-surface flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
+      <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-1.5 h-11 relative px-3.5 py-0">
         <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
         <div className="win-logo items-center flex text-body font-semibold gap-2 whitespace-nowrap">
           SONGLOFT
