@@ -19,6 +19,7 @@ import { QueuePanel, type QueueRow } from './components/QueuePanel'
 import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/MusicPanes'
 import { PlayerBar } from './components/PlayerBar'
 import { SearchPane } from './components/SearchPane'
+import { RemotePlaybackPane } from './components/RemotePlaybackPane'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
 import { PlaylistMetaModal } from './components/ui/PlaylistMetaModal'
@@ -40,6 +41,7 @@ import { planBackgroundUpdate } from './lib/update-background'
 import { currentZoom } from './lib/use-free-drag'
 import { useGlobalShortcuts } from './lib/use-global-shortcuts'
 import { subscribeCastState, useDlna } from './state/dlna'
+import { subscribeRemoteCast, useRemotePlayback } from './state/remotePlayback'
 import { installMediaCommands } from './state/media-commands'
 import { songInfoOf, useSongInfo } from './state/song-info'
 import { requireClient, useAuth } from './state/useAuth'
@@ -759,8 +761,16 @@ export function App() {
   // 设备这会儿可能还在放，不接回来界面就会以为没在投送（没有会话时 sync 自己安静退出）
   useEffect(() => {
     const disposeCast = subscribeCastState()
+    const disposeRemoteCast = subscribeRemoteCast()
+    const disposeRemoteAccount = useAuth.subscribe(() =>
+      useRemotePlayback.getState().selectAccount()
+    )
     void useDlna.getState().sync()
-    return disposeCast
+    return () => {
+      disposeCast()
+      disposeRemoteCast()
+      disposeRemoteAccount()
+    }
   }, [])
 
   const miniRows: QueueRow[] = queue.map((track, index) => ({
@@ -910,6 +920,14 @@ export function App() {
                         onOpen={openPlaylist}
                         onBack={closePlaylist}
                       />
+                    </div>
+                  ) : null}
+                  {authed && visitedSlots.has('remote') ? (
+                    <div
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+                      data-hidden={slot !== 'remote' ? 'true' : undefined}
+                    >
+                      <RemotePlaybackPane active={surface === 'native' && slot === 'remote'} />
                     </div>
                   ) : null}
                   {visitedSlots.has('favorites') ? (

@@ -27,7 +27,6 @@ const TIMEOUT_MS = 8000
 /** 把失败讲成一句能看懂的话：403 / 404 的原因与「网络不通」完全不是一回事 */
 function describeStatus(status: number): string {
   if (status === 403) return 'GitHub 拒绝了这次请求（共享网络下常见，是频率限制），稍后再试'
-  if (status === 404) return 'GitHub 上找不到这个仓库的发布记录'
   return `GitHub 返回了 HTTP ${status}`
 }
 
@@ -56,8 +55,7 @@ export function releaseAssets(payload: ReleasePayload): ClientUpdateAsset[] {
 /**
  * 走某一条通路查一次 latest release。
  *
- * 403（频率限制）与 404（仓库/发布不存在）都不是「通路有问题」：换直连再问一次也一样，
- * 那句话会原样抛出去。真正的通路问题在更下层（连不上、超时），由 getStream 报。
+ * 仓库没有正式 Release 时 GitHub 返回 404，客户端据此显示无发布记录。
  */
 async function fetchLatest(route: NetRoute): Promise<ReleasePayload> {
   const target = `https://api.github.com/repos/${REPO_SLUG}/releases/latest`
@@ -86,6 +84,7 @@ async function fetchLatest(route: NetRoute): Promise<ReleasePayload> {
   if (response.statusCode !== 200) {
     // 顺手把响应体读掉：GitHub 的错误说明在里面，而且不读会让连接一直挂着
     await readText(response).catch(() => '')
+    if (response.statusCode === 404) return {}
     throw new Error(`检查更新失败：${describeStatus(response.statusCode)}`)
   }
 

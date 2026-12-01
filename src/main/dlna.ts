@@ -71,6 +71,7 @@ const NOTICE_TTL_MS = 15_000
 
 interface Session {
   device: DlnaDevice
+  owner?: CastRequest['owner']
   songId: number
   title: string
   /** 已经改写好的音频地址（音箱能访问的那一份） */
@@ -367,6 +368,7 @@ export class DlnaController {
 
     const session: Session = {
       device,
+      owner: request.owner,
       songId: request.songId,
       title: request.title,
       url: rewriteToLan(request.url, lanIp),
@@ -962,6 +964,7 @@ export class DlnaController {
     }
     return {
       active: true,
+      owner: session.owner,
       deviceId: session.device.id,
       deviceName: session.device.name,
       songId: session.songId,

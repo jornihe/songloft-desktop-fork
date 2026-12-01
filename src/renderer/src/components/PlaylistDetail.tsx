@@ -61,6 +61,9 @@ const DD_MENU =
 export function PlaylistDetail({
   playlist,
   pinned,
+  playlistFavorite,
+  savingFavorite,
+  onToggleFavorite,
   allNames,
   onBack,
   onRename,
@@ -73,6 +76,9 @@ export function PlaylistDetail({
 }: {
   playlist: Playlist
   pinned: boolean
+  playlistFavorite: boolean
+  savingFavorite: boolean
+  onToggleFavorite: () => void
   /** 全部歌单名（重名校验用，原稿 byName 口径）；不传则跳过重名检查 */
   allNames?: string[]
   onBack: () => void
@@ -496,6 +502,16 @@ export function PlaylistDetail({
                 {playing ? '停止播放' : '播放全部'}
               </button>
             </Tooltip>
+            <button
+              type="button"
+              className={`${BTN_SOFT}${playlistFavorite ? ' text-accent' : ''}`}
+              aria-pressed={playlistFavorite}
+              disabled={savingFavorite}
+              onClick={onToggleFavorite}
+            >
+              <Icon name="i-heart" />
+              {playlistFavorite ? '取消收藏歌单' : '收藏歌单'}
+            </button>
             <Tooltip content="重新读取这个歌单的歌曲文件">
               <button
                 className={`${BTN_SOFT}${refreshing ? ' pl-refreshing' : ''}`}

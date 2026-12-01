@@ -28,6 +28,7 @@ import type {
   Playlist,
   PlaylistImportResult,
   PlaylistListResponse,
+  PlayHistoryEntry,
   PlaylistMode,
   PlaylistType,
   ScanProgress,
@@ -331,6 +332,17 @@ export function batchDeleteSongs(
   })
 }
 
+export function getPlaylistPlayHistory(
+  client: ApiClient,
+  id: number,
+  signal?: AbortSignal
+): Promise<{ items: Pick<PlayHistoryEntry, 'played_at' | 'play_count'>[] }> {
+  return client.request('/play-history', {
+    query: { context_type: 'playlist', context_key: id },
+    signal
+  })
+}
+
 /**
  * 上报一次播放（触发后端播放历史与 JS 插件事件广播）。
  * `type` 取 play / finish / skip；只有 `play` 会带 context 写进播放历史。
@@ -401,6 +413,40 @@ export function getPlaylists(
       // 少了它 usePlaylists 里的 `[...res.playlists]` 会抛「null is not iterable」
       .then((res) => ({ ...res, playlists: (res.playlists ?? []).map(normalizePlaylist) }))
   )
+}
+
+export interface PlaylistTag {
+  id: number
+  name: string
+}
+
+export async function findPlaylistTag(
+  client: ApiClient,
+  name: string
+): Promise<PlaylistTag | null> {
+  const result = await client.request<{ tags: PlaylistTag[] | null }>('/song-tags', {
+    query: { keyword: name, limit: 50 }
+  })
+  return result.tags?.find((tag) => tag.name === name) ?? null
+}
+
+export function createPlaylistTag(client: ApiClient, name: string): Promise<PlaylistTag> {
+  return client.request<PlaylistTag>('/song-tags', { method: 'POST', body: { name } })
+}
+
+export function getPlaylistTags(client: ApiClient, id: number): Promise<PlaylistTag[] | null> {
+  return client.request<PlaylistTag[] | null>(`/playlists/${id}/tags`)
+}
+
+export function setPlaylistTags(
+  client: ApiClient,
+  id: number,
+  tagIds: number[]
+): Promise<PlaylistTag[]> {
+  return client.request<PlaylistTag[]>(`/playlists/${id}/tags`, {
+    method: 'PUT',
+    body: { tag_ids: tagIds }
+  })
 }
 
 export function getPlaylist(client: ApiClient, id: number): Promise<Playlist> {

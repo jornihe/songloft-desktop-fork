@@ -50,6 +50,7 @@ export function TrackRow({
   onSelect,
   onPlay,
   onFav,
+  onQueue,
   onMore,
   onRemove
 }: {
@@ -71,6 +72,7 @@ export function TrackRow({
   /** 双击行起播（旧 renderer 同交互：单击只选中） */
   onPlay?: () => void
   onFav?: (id: string) => void
+  onQueue?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
 }) {
@@ -134,6 +136,21 @@ export function TrackRow({
             </Tooltip>
           ) : (
             <>
+              {onQueue ? (
+                <Tooltip content="加入远程队列">
+                  <button
+                    className={`rowbtn ${RB}`}
+                    aria-label="加入远程队列"
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onQueue(song.id)
+                    }}
+                  >
+                    <Icon name="i-cast" />
+                  </button>
+                </Tooltip>
+              ) : null}
               <Tooltip content={favOn ? '取消收藏' : '收藏'}>
                 <button
                   className={`rowbtn fav ${RB}${favOn ? ' on' : ''}`}
@@ -379,6 +396,7 @@ export function LibraryList({
   onSelect,
   onPlay,
   onFav,
+  onQueue,
   onMore,
   onRemove
 }: {
@@ -405,6 +423,7 @@ export function LibraryList({
   /** 双击行/卡片起播（传 id；调用方自己换算队列与起点） */
   onPlay?: (id: string) => void
   onFav?: (id: string) => void
+  onQueue?: (id: string) => void
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
 }) {
@@ -446,6 +465,7 @@ export function LibraryList({
           onSelect={(_, e) => rowClick(i, e)}
           onPlay={onPlay ? () => onPlay(s.id) : undefined}
           onFav={onFav}
+          onQueue={onQueue}
           onMore={onMore}
           onRemove={onRemove}
         />

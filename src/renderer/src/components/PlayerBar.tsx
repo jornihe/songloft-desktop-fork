@@ -3,6 +3,8 @@ import { Icon, RadioCover } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { PlayerProgress } from './PlayerProgress'
 import { QueuePanel } from './QueuePanel'
+import { enqueueRemote } from '@/state/remotePlayback'
+import { useAuth } from '@/state/useAuth'
 import { DlnaDialog } from './DlnaDialog'
 import { Tooltip } from './ui/Tooltip'
 import { Slider } from './ui/Slider'
@@ -66,6 +68,8 @@ export function PlayerBar({
    * 进度与时间（接真播放状态）：duration 优先用播放器实时值（流媒体的元数据时长），
    * 没有再退曲目元数据；scrub 由本组件持有，拖动期间时间行跟手（见 PlayerProgress）。
    */
+  const canEnqueue = useAuth((s) => s.status === 'authenticated')
+  const currentSong = usePlayer((s) => s.currentSong())
   const currentTime = usePlayer((s) => s.currentTime)
   const playerDuration = usePlayer((s) => s.duration)
   const seek = usePlayer((s) => s.seek)
@@ -261,6 +265,18 @@ export function PlayerBar({
                 <Icon name="i-cast" />
               </button>
             </Tooltip>
+            {canEnqueue && currentSong && currentSong.id > 0 ? (
+              <Tooltip content="加入远程队列">
+                <button
+                  className={`icon-btn ${ICON_BTN}`}
+                  type="button"
+                  aria-label="将当前歌曲加入远程队列"
+                  onClick={() => enqueueRemote(currentSong)}
+                >
+                  <Icon name="i-plus" />
+                </button>
+              </Tooltip>
+            ) : null}
             <Tooltip content="桌面歌词">
               <button
                 className={`icon-btn cc-on ${ICON_BTN}${subtitleOn ? ' on text-accent' : ''}`}

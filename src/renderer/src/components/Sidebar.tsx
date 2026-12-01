@@ -1,4 +1,6 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+
+import { getPlaylistPlayHistory } from '@/api/endpoints'
 
 import { navItems, type PaneId } from '@/lib/data'
 import { gradOf } from '@/lib/grad-of'
@@ -25,20 +27,70 @@ export function Sidebar({
   /** 点歌单项：进歌单页并直接打开这首歌单的详情（App 负责把请求递给 PlaylistsPane） */
   onOpenPlaylist?: (id: number) => void
 }) {
-  /*
-   * 歌单列表 = 真实服务端数据。「我的歌单」只收用户自建的普通歌单 —— 内置收藏 / 电台收藏
-   * 与其它 built_in 都不进导航（过滤口径统一走 regularPlaylists，别在组件里另写一份）。
-   */
   const playlists = usePlaylists((s) => s.playlists)
+  const client = useAuth((s) => s.client)
   const authStatus = useAuth((s) => s.status)
   const openLogin = useAuth((s) => s.openLogin)
   const openCreate = usePlaylistCreate((s) => s.openCreate)
   const authed = authStatus === 'authenticated'
-  const mine = useMemo(() => regularPlaylists(playlists), [playlists])
+  const eligible = useMemo(() => regularPlaylists(playlists), [playlists])
+  const playlistKey = useMemo(
+    () =>
+      eligible
+        .map((p) => p.id)
+        .sort((a, b) => a - b)
+        .join(','),
+    [eligible]
+  )
+  const [frequent, setFrequent] = useState<{ client: typeof client; ids: number[] }>()
+  const visible = (frequent?.client === client ? frequent.ids : [])
+    .map((id) => eligible.find((playlist) => playlist.id === id))
+    .filter((playlist) => playlist !== undefined)
   // 会话就绪拉一次（load 自带在途去重与静默口径；增删改后 store 自己补齐）
   useEffect(() => {
     if (authed) void usePlaylists.getState().load({ silent: true })
-  }, [authed])
+  }, [authed, client])
+
+  useEffect(() => {
+    if (!authed || !client || !playlistKey) return
+    const controller = new AbortController()
+    const ids = playlistKey.split(',').map(Number)
+    let refreshing = false
+
+    const refresh = async (): Promise<void> => {
+      if (refreshing) return
+      refreshing = true
+      const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000
+      const ranked: { id: number; tracks: number; latest: number }[] = []
+      // 旧版 NAS 的历史按曲目汇总。只使用时间在窗口内的条目，
+      // 避免把服务器累计的 play_count 误算成 30 天内的播放次数。
+      for (let index = 0; index < ids.length && !controller.signal.aborted; index += 4) {
+        const batch = await Promise.allSettled(
+          ids.slice(index, index + 4).map(async (id) => {
+            const { items } = await getPlaylistPlayHistory(client, id, controller.signal)
+            const dates = items
+              .map((entry) => Date.parse(entry.played_at))
+              .filter((time) => time >= cutoff)
+            return { id, tracks: dates.length, latest: dates.length ? Math.max(...dates) : 0 }
+          })
+        )
+        for (const result of batch) {
+          if (result.status === 'fulfilled' && result.value.tracks) ranked.push(result.value)
+        }
+      }
+      if (controller.signal.aborted) return
+      ranked.sort((a, b) => b.tracks - a.tracks || b.latest - a.latest || a.id - b.id)
+      setFrequent({ client, ids: ranked.slice(0, 6).map(({ id }) => id) })
+      refreshing = false
+    }
+
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 10 * 60 * 1000)
+    return () => {
+      window.clearInterval(timer)
+      controller.abort()
+    }
+  }, [authed, client, playlistKey])
 
   return (
     <aside className="sidebar bg-surface-2 border-line border-r flex flex-none flex-col gap-0.5 overflow-hidden pb-2.5 pt-3 px-2.5 w-[150px]">
@@ -61,7 +113,7 @@ export function Sidebar({
         <>
           <div className="side-sep bg-line flex-none h-[1px] mb-0 mt-2 mx-[9px]"></div>
           <div className="side-group items-center text-ink-3 flex flex-none text-label gap-1.5 justify-between tracking-[.5px] pb-[5px] pl-[9px] pr-1 pt-[11px]">
-            <span>我的歌单</span>
+            <span>常播歌单</span>
             <Tooltip content="新建歌单">
               <button
                 className="side-add [&_.icon]:h-3 [&_.icon]:w-3 bg-transparent border-0 text-ink-3 grid duration-150 flex-none h-4.5 hover:bg-[rgba(127,119,221,.12)] hover:text-accent place-items-center rounded transition-all w-4.5"
@@ -73,7 +125,7 @@ export function Sidebar({
             </Tooltip>
           </div>
           <div className="side-list [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-button]:h-0 [&::-webkit-scrollbar-button]:w-0 [&::-webkit-scrollbar-corner]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-clip-padding-box [&::-webkit-scrollbar-thumb]:bg-transparent [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-0.5 [&::-webkit-scrollbar-thumb]:duration-200 [&::-webkit-scrollbar-thumb]:rounded [&::-webkit-scrollbar-thumb]:transition-[background] [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-[7px] flex flex-1 flex-col gap-0.5 hover:[&::-webkit-scrollbar-thumb]:bg-[rgba(120,115,140,.34)] hover:[&::-webkit-scrollbar-track]:bg-[rgba(120,115,140,.08)] hover:[scrollbar-color:rgba(120,115,140,.34)_transparent] -mr-2.5 min-h-0 overflow-x-hidden overflow-y-auto pr-0 [scrollbar-color:transparent_transparent] [scrollbar-width:thin]">
-            {mine.map((p) => (
+            {visible.map((p) => (
               <div
                 key={p.id}
                 className={PLAYLIST_ITEM}

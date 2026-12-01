@@ -48,18 +48,22 @@ export function isUserPlaylist(playlist: PlaylistIdentity): boolean {
   )
 }
 
-export function playlistGroup(playlist: Playlist): 'daily' | 'favorite' | 'synced' | 'other' {
+export const PLAYLIST_FAVORITE_TAG_NAME = 'SongLoft · 收藏歌单'
+
+export function isFavoritePlaylist(playlist: Playlist, tagId: number | null): boolean {
+  return tagId != null && playlist.labels.includes('tag:' + tagId)
+}
+
+export function playlistGroup(
+  playlist: Playlist,
+  favoriteTagId: number | null = null
+): 'daily' | 'favorite' | 'synced' | 'other' {
+  if (isFavoritePlaylist(playlist, favoriteTagId)) return 'favorite'
   const description = playlist.description?.trim() ?? ''
   if (playlist.labels.includes('local_daily') || description.startsWith('本地曲库每日推荐，')) {
     return 'daily'
   }
   const neteaseSync = /^网易云音乐歌单 ID \d+$/u.test(description)
-  if (
-    playlist.labels.includes('favorite_playlist') ||
-    (neteaseSync && /^网易云 · .+喜欢的音乐$/u.test(playlist.name))
-  ) {
-    return 'favorite'
-  }
   if (
     neteaseSync ||
     description.startsWith('按网易云账号个人日推的顺序') ||

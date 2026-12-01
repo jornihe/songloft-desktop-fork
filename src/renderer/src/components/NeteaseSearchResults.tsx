@@ -15,6 +15,7 @@ import { rowAddedAt, rowDuration, rowFormat } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { FAVORITE_PLAYLIST_ID, usePlaylists } from '@/state/usePlaylists'
+import { enqueueRemote } from '@/state/remotePlayback'
 import { toast } from '@/state/useToasts'
 import { LibraryList } from './LibraryCore'
 
@@ -186,6 +187,10 @@ export function NeteaseSearchResults({
           onSelect={setCurrent}
           onPlay={(id) => void play(id)}
           onFav={(id) => void toggleFavorite(id)}
+          onQueue={(id) => {
+            const track = results.find((entry) => entry.row.id === id)?.track
+            if (track) enqueueRemote(track, true)
+          }}
         />
       )}
     </section>

@@ -45,6 +45,7 @@ export function isMiotReceiver(device: DlnaDevice): boolean {
 /** 投送状态快照（跨 IPC 传给渲染层） */
 export interface DlnaStatus {
   active: boolean
+  owner?: 'remote-queue'
   deviceId?: string
   deviceName?: string
   songId?: number
@@ -84,6 +85,7 @@ export type CastAction = 'play' | 'pause' | 'stop' | 'seek' | 'volume'
 /** 渲染层发起一次投送时要告诉主进程的全部信息 */
 export interface CastRequest {
   deviceId: string
+  owner?: 'remote-queue'
   songId: number
   /** 投送的曲名（写进设备的 DIDL 元数据，音箱屏幕上显示的就是它） */
   title: string

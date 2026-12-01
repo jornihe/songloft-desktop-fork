@@ -1,4 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { neteaseErrorMessage, neteaseSongId, playNeteaseOnSpeaker } from '@/api/netease'
+import { useAuth } from '@/state/useAuth'
+import { usePlayer } from '@/state/usePlayer'
+import { toast } from '@/state/useToasts'
 
 import { Icon } from './ui/Icon'
 import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
@@ -24,6 +28,10 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
   const refresh = useDlna((s) => s.loadDevices)
   const castTo = useDlna((s) => s.castTo)
   const disconnect = useDlna((s) => s.disconnect)
+  const client = useAuth((s) => s.client)
+  const currentSong = usePlayer((s) => s.currentSong())
+  const [directBusy, setDirectBusy] = useState(false)
+  const canDirectPlay = client && currentSong && neteaseSongId(currentSong) !== undefined
 
   /**
    * 当前出口**置顶**：投送中那台设备排到设备列表的最前面。
@@ -74,6 +82,23 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
   }
 
   /** 「本机播放」与设备行共用的右侧当前出口标记 */
+  const directPlay = async (): Promise<void> => {
+    if (!canDirectPlay || directBusy) return
+    setDirectBusy(true)
+    try {
+      if (casting) await disconnect()
+      const result = await playNeteaseOnSpeaker(client, currentSong)
+      if (!result.accepted) throw new Error('音箱未接受播放')
+      if (usePlayer.getState().currentSong()?.id === currentSong.id) usePlayer.getState().pause()
+      toast(result.speaker ? '已直推到 ' + result.speaker : '已发送到音箱', 'success')
+      close()
+    } catch (error) {
+      toast(neteaseErrorMessage(error, '音箱播放失败，请稍后重试'), 'error')
+    } finally {
+      setDirectBusy(false)
+    }
+  }
+
   const currentMark = <span className="text-ui text-accent flex-none">当前输出</span>
 
   return (
@@ -134,6 +159,22 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
         <div className="border-line border-t" />
 
         <div className="-mx-1.5 min-h-0 flex-1 overflow-y-auto px-1.5">
+          {canDirectPlay ? (
+            <button
+              type="button"
+              className={`${ROW} hover:bg-surface-2`}
+              disabled={busy || directBusy}
+              onClick={() => void directPlay()}
+            >
+              <Icon name="i-cast" className="h-5 w-5 flex-none text-accent" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-title text-ink">
+                  {directBusy ? '正在发送…' : '音箱播放'}
+                </span>
+                <span className="block text-ui text-ink-3">通过智能音箱插件直推当前歌曲</span>
+              </span>
+            </button>
+          ) : null}
           {ordered.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-1.5 px-5 text-center">
               <Icon name="i-cast" className="text-ink-3 h-6 w-6" />
@@ -170,7 +211,7 @@ export function DlnaDialog({ inline = false }: { inline?: boolean }): React.JSX.
                   key={device.id}
                   type="button"
                   className={`${ROW} hover:bg-surface-2${current ? ' bg-accent/12' : ''}`}
-                  disabled={busy}
+                  disabled={busy || directBusy}
                   onClick={() => {
                     /*
                      * 已经是当前出口的那台：点它没有意义（会重新把这一首推过去，位置不变

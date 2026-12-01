@@ -765,7 +765,9 @@ function ClientUpdateModal({
                   ? asset
                     ? `有新版本 ${formatVersion(check.latestTag)}，可以下载安装包`
                     : `有新版本 ${formatVersion(check?.latestTag ?? '')}，但这次的发布里没有本机可用的安装包，到发布页看`
-                  : '已经是最新版本')}
+                  : check && !check.latestTag
+                    ? '此仓库暂无正式发布的安装包。'
+                    : '已经是最新版本')}
           </span>
         </div>
         {downloading ? (
@@ -3405,10 +3407,7 @@ export function SettingsPane({
                 </div>
                 {/* 免登录时整行不摆（不是灰掉）：没有服务端可升级，而它下面每一次请求都要会话 */}
                 {loggedIn ? (
-                  <Row
-                    title="服务器版本"
-                    sub="检查服务端有没有新版本；Docker 部署可以直接在线升级，也可以上传本地的二进制文件"
-                  >
+                  <Row title="服务器版本" sub="检查 NAS 服务器的更新，来源由服务器配置决定">
                     <div className="sr-ctl">
                       <span className="sr-val">
                         {backendVersion ? formatVersion(backendVersion) : '—'}
@@ -3419,10 +3418,7 @@ export function SettingsPane({
                     </div>
                   </Row>
                 ) : null}
-                <Row
-                  title="客户端版本"
-                  sub="从 GitHub Releases 分发；下载后可立即更新，下次启动也会提示安装"
-                >
+                <Row title="客户端版本" sub="更新来源 · jornihe/songloft-desktop-fork">
                   <div className="sr-ctl">
                     <span className="sr-val">{appInfo ? formatVersion(appInfo.version) : '—'}</span>
                     {/* 主操作只留给服务端那一行（与旧版一致）：客户端更新是次要入口 */}

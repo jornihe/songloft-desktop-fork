@@ -9,6 +9,8 @@ import { togglePlugin, uninstallPlugin } from '@/lib/plugin-actions'
 import {
   checkPluginUpdate,
   cleanupPluginStorage,
+  installFromRegistry,
+  refreshRegistry,
   updateAllPlugins,
   updatePlugin,
   uploadPlugin
@@ -38,6 +40,7 @@ export function ExtensionsPane({
   const storeLoading = usePlugins((s) => s.loading)
   const storeError = usePlugins((s) => s.error)
   const [updates, setUpdates] = useState<Record<number, string>>({})
+  const [reinstalling, setReinstalling] = useState<string | null>(null)
   const client = useAuth((s) => s.client)
   const authStatus = useAuth((s) => s.status)
   const loading = storeLoading || (authStatus === 'booting' && active)
@@ -141,6 +144,49 @@ export function ExtensionsPane({
         toast('批量更新失败', 'error', e instanceof Error ? e.message : undefined)
       )
   }
+  const onReinstall = async (id: string) => {
+    const plugin = pluginById(id)
+    const api = useAuth.getState().client
+    if (!plugin || !api || reinstalling) return
+    setReinstalling(id)
+    try {
+      if (plugin.updateUrl) {
+        const updated = await updatePlugin(api, plugin.id, { force: true })
+        if (useAuth.getState().client !== api) return
+        usePlugins.getState().applyUpdated(updated)
+      } else {
+        const page = await refreshRegistry(api, { search: plugin.entryPath, pageSize: 50 })
+        const source = page.plugins.find(
+          (item) =>
+            item.installed &&
+            !item.conflict &&
+            item.entryPath === plugin.entryPath &&
+            item.downloadUrl
+        )
+        if (useAuth.getState().client !== api) return
+        if (!source) {
+          toast('找不到这个扩展的安装源', 'error', '可在此页用「上传插件」选择安装包重新安装。')
+          return
+        }
+        const result = await installFromRegistry(api, {
+          downloadUrl: source.downloadUrl,
+          sourceUrl: source.sourceUrl
+        })
+        if (!result.success) throw new Error(result.results[0]?.error || '服务器未完成安装')
+        await load()
+      }
+      setUpdates((prev) => {
+        const next = { ...prev }
+        delete next[plugin.id]
+        return next
+      })
+      toast('扩展已重新安装', 'success')
+    } catch (error) {
+      toast('重新安装失败', 'error', error instanceof Error ? error.message : undefined)
+    } finally {
+      setReinstalling(null)
+    }
+  }
   const onUninstall = (id: string) => {
     const p = pluginById(id)
     if (!p) return
@@ -188,6 +234,8 @@ export function ExtensionsPane({
           onUpdate={onUpdate}
           onUpdateAll={onUpdateAll}
           onUninstall={onUninstall}
+          onReinstall={(id) => void onReinstall(id)}
+          reinstalling={reinstalling}
           onUpload={onUpload}
           onRefresh={() => void load()}
           onCleanup={onCleanup}

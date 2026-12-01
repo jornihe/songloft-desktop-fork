@@ -30,6 +30,7 @@ const SOURCES = [
 const FACETS = [
   { id: 'songs', label: '全部歌曲' },
   { id: 'artist', label: '艺术家' },
+  { id: 'decade', label: '年代' },
   { id: 'genre', label: '曲风' },
   { id: 'region', label: '地区' }
 ] as const

@@ -264,11 +264,25 @@ const PLAYLISTS = [
 
 if (process.env.MOCK_LONG_PLAYLISTS === '1') {
   PLAYLISTS.push({ ...PLAYLISTS[3], id: 80, name: '扫描生成的专辑目录', labels: ['auto_created'] })
+  PLAYLISTS.push({
+    ...PLAYLISTS[3],
+    id: 81,
+    name: '网易云 · 测试喜欢的音乐',
+    description: '网易云音乐歌单 ID 81001'
+  })
+  PLAYLISTS.push({
+    ...PLAYLISTS[3],
+    id: 82,
+    name: '每日推荐',
+    description: '本地曲库每日推荐，按曲库更新。'
+  })
+  PLAYLISTS[2].labels.push('tag:1')
   for (let i = 1; i <= 96; i++) {
     PLAYLISTS.push({ ...PLAYLISTS[3], id: 100 + i, name: `普通歌单 ${String(i).padStart(2, '0')}` })
   }
 }
 
+const MOCK_TAGS = [{ id: 1, name: '夜间' }]
 const FAVORITE_IDS = [1, 5, 9, 14, 22, 31]
 const PLAYLIST_SONGS = {
   3: [4, 8, 15, 21, 29],
@@ -517,7 +531,7 @@ function pluginPageHtml(entryPath) {
 }
 
 /** 插件相关路由。返回 true 表示这个请求已处理 */
-function handlePlugins(req, res, path) {
+async function handlePlugins(req, res, path) {
   const method = req.method ?? 'GET'
 
   /*
@@ -545,6 +559,33 @@ function handlePlugins(req, res, path) {
   const deleteOne = /^\/api\/v1\/jsplugins\/(\d+)$/.exec(path)
   const byId = (id) => PLUGIN_WIRE.find((plugin) => plugin.id === Number(id))
 
+  if (process.env.MOCK_REMOTE_PLAYBACK === '1') {
+    if (path === '/api/v1/jsplugin/miot/mina/devices') {
+      json(res, 200, {
+        success: true,
+        data: [
+          {
+            account_id: 'mock-account',
+            devices: [
+              { deviceID: 'mock-speaker', name: '测试客厅音箱', managed: true },
+              { deviceID: 'mock-speaker-2', name: '测试卧室音箱', managed: true }
+            ]
+          }
+        ]
+      })
+      return true
+    }
+    if (path === '/api/v1/jsplugin/miot/player/play') {
+      const body = await readJsonBody(req)
+      const exists = PLAYLIST_SONGS[body.playlist_id]?.includes(body.song_id)
+      json(res, 200, { success: Boolean(exists), error: exists ? undefined : 'wrong queue' })
+      return true
+    }
+    if (path.startsWith('/api/v1/jsplugin/miot/player/')) {
+      json(res, 200, { success: true })
+      return true
+    }
+  }
   if (path === '/api/v1/jsplugins' && method === 'GET') {
     json(res, 200, { plugins: PLUGIN_WIRE })
   } else if (action && method === 'POST') {
@@ -963,7 +1004,7 @@ function handleMutableSetting(req, res, key) {
 
 /* ─────────────────────────── 路由 ─────────────────────────── */
 
-const server = createServer((req, res) => {
+const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://localhost:${PORT}`)
   const path = url.pathname
 
@@ -1022,7 +1063,7 @@ const server = createServer((req, res) => {
   }
 
   // 插件（扩展）那一整块自成一路：前缀先认领，内部再分派
-  if (handlePlugins(req, res, path)) return
+  if (await handlePlugins(req, res, path)) return
 
   if (path === '/health') return json(res, 200, { status: 'ok' })
   if (path === '/api/v1/version') {
@@ -1159,6 +1200,71 @@ const server = createServer((req, res) => {
   m = /^\/api\/v1\/songs\/(\d+)$/.exec(path)
   if (m) return json(res, 200, SONGS.find((s) => s.id === Number(m[1])) ?? {})
 
+  if (path === '/api/v1/play-history') {
+    const key = url.searchParams.get('context_key')
+    const now = Date.now()
+    const stamp = (days) => ({
+      played_at: new Date(now - days * 86400000).toISOString(),
+      play_count: 999
+    })
+    const items = key === '3' ? [stamp(1), stamp(2)] : key === '4' ? [stamp(35)] : []
+    return json(res, 200, { items, total: items.length })
+  }
+  if (process.env.MOCK_REMOTE_PLAYBACK === '1') {
+    if (path === '/api/v1/playlists' && req.method === 'POST') {
+      const body = await readJsonBody(req)
+      const playlist = { ...PLAYLISTS[3], ...body, id: 253, labels: [] }
+      PLAYLISTS.push(playlist)
+      PLAYLIST_SONGS[253] = []
+      return json(res, 201, playlist)
+    }
+    if (path === '/api/v1/playlists/253/visibility') {
+      const playlist = PLAYLISTS.find((p) => p.id === 253)
+      playlist.labels = ['hidden']
+      return json(res, 200, playlist)
+    }
+    if (path === '/api/v1/playlists/253/songs' && req.method === 'POST') {
+      const body = await readJsonBody(req)
+      PLAYLIST_SONGS[253].push(...body.song_ids)
+      return json(res, 200, { added: body.song_ids.length })
+    }
+    if (path === '/api/v1/playlists/253/songs/reorder') {
+      const body = await readJsonBody(req)
+      PLAYLIST_SONGS[253] = body.song_ids
+      return json(res, 200, { success: true })
+    }
+  }
+  if (path === '/api/v1/song-tags' && req.method === 'GET') {
+    const keyword = url.searchParams.get('keyword') ?? ''
+    const tags = MOCK_TAGS.filter((tag) => tag.name.includes(keyword))
+    return json(res, 200, { tags, total: tags.length })
+  }
+  if (path === '/api/v1/song-tags' && req.method === 'POST') {
+    const body = await readJsonBody(req)
+    if (MOCK_TAGS.some((tag) => tag.name === body.name)) {
+      return json(res, 400, { error: '标签已存在' })
+    }
+    const created = { id: MOCK_TAGS.length + 1, name: body.name }
+    MOCK_TAGS.push(created)
+    return json(res, 201, created)
+  }
+  m = /^\/api\/v1\/playlists\/(\d+)\/tags$/.exec(path)
+  if (m) {
+    const playlist = PLAYLISTS.find((item) => item.id === Number(m[1]))
+    if (!playlist) return json(res, 404, { error: '歌单不存在' })
+    if (req.method === 'PUT') {
+      const body = await readJsonBody(req)
+      playlist.labels = [
+        ...playlist.labels.filter((label) => !label.startsWith('tag:')),
+        ...body.tag_ids.map((id) => 'tag:' + id)
+      ]
+    }
+    return json(
+      res,
+      200,
+      MOCK_TAGS.filter((tag) => playlist.labels.includes('tag:' + tag.id))
+    )
+  }
   if (path === '/api/v1/playlists')
     return json(res, 200, { playlists: PLAYLISTS, total: PLAYLISTS.length })
   m = /^\/api\/v1\/playlists\/(\d+)\/song-ids$/.exec(path)

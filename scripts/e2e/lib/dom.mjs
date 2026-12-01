@@ -253,7 +253,7 @@ window.__t = (() => {
         pageTitle: txt(first('.vh-title') || first('.page-keep:not([data-hidden]) h1')),
         /* 设置页的页头是自绘的（.set-head），不走 .vh-title */
         setTitle: txt(first('.set-head > div')),
-        homeTitle: txt(first('.home-head b')),
+        homeTitle: txt(first('.home-head h1')),
         pageSubtitle: txt(first('.vh-sub')),
 
         /* 列表 / 卡片 */
@@ -348,7 +348,7 @@ window.__t = (() => {
         extBadges: texts('[data-extension-card] .ext-card-ver, [data-extension-card] .ext-badge'),
         storeCards: vis('.ext-card').length,
         storeNames: texts('.ext-card .ext-card-name'),
-        storeActions: texts('.ext-card .ext-btn'),
+        storeActions: texts('.ext-card .ext-card-top :is(.ext-btn, .ext-badge)'),
         pluginWebviews: vis('webview').length,
         pluginOverlays: vis('.plugin-view-overlay').length,
 

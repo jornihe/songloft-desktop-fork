@@ -462,7 +462,7 @@ export const useDlna = create<
     if (get().casting) return
     try {
       const status = await window.songloft.cast.status()
-      if (!status.active || !status.deviceId) return
+      if (!status.active || !status.deviceId || status.owner === 'remote-queue') return
       // 设备列表可能已经缓存过：优先拿完整对象，拿不到就只填界面上会用到的那两个字段
       const devices =
         get().devices.length > 0 ? get().devices : await window.songloft.cast.devices(false)
@@ -606,6 +606,7 @@ export const useDlna = create<
 export function subscribeCastState(): () => void {
   return window.songloft.cast.onState((status) => {
     const store = useDlna.getState()
+    if (status.owner === 'remote-queue') return
 
     if (!status.active) {
       // 设备被别的 App 抢走 / 主进程那边会话没了：安静地解除绑定，不弹任何东西。

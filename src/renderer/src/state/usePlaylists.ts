@@ -17,6 +17,7 @@ import { sameData } from '@shared/data'
 import {
   applyPlaylistOrder,
   isUserPlaylist,
+  PLAYLIST_FAVORITE_TAG_NAME,
   regularPlaylists,
   sortPinnedFirst
 } from '@shared/playlist'
@@ -25,6 +26,10 @@ import {
   addSongsToPlaylist,
   batchDeletePlaylists,
   createPlaylist,
+  createPlaylistTag,
+  findPlaylistTag,
+  getPlaylistTags,
+  setPlaylistTags,
   deletePlaylist,
   getPlaylistSongIds,
   getPlaylists,
@@ -57,6 +62,9 @@ export function isDeletablePlaylist(playlist: Pick<Playlist, 'id'>): boolean {
 interface PlaylistState {
   playlists: Playlist[]
   favoriteIds: Set<number>
+  favoritePlaylistTagId: number | null
+  savingPlaylistFavorites: Set<number>
+  setPlaylistFavorite: (id: number, favorite: boolean) => Promise<void>
   loading: boolean
   error: string | null
 
@@ -170,6 +178,8 @@ let sequence = 0
 export const usePlaylists = create<PlaylistState>((set, get) => ({
   playlists: [],
   favoriteIds: new Set<number>(),
+  favoritePlaylistTagId: null,
+  savingPlaylistFavorites: new Set<number>(),
   loading: false,
   error: null,
 
@@ -202,16 +212,26 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
     const mine = ++sequence
     if (!silent) set({ loading: true })
     try {
-      const next = await fetchPlaylists(key, includeHidden)
-      // 已经有更新的一次出发了（多为又切了一次条件）：这份结果作废，别覆盖它
-      if (mine !== sequence) return
+      const api = requireClient()
+      const [next, favoriteTagId] = await Promise.all([
+        fetchPlaylists(key, includeHidden),
+        findPlaylistTag(api, PLAYLIST_FAVORITE_TAG_NAME)
+          .then((tag) => tag?.id ?? null)
+          .catch(() => (api === loadFreshClient ? get().favoritePlaylistTagId : null))
+      ])
+      if (mine !== sequence || api !== currentClient()) return
       const state = get()
       /*
        * 静默刷新 + 内容一模一样 + 此前没留下错误：**一个字都不改**。
        * 这正是「切回来还是离开时的样子」要的那一下：列表、滚动位置、页内筛选、勾选全留着，
        * 连一次多余的渲染都没有。有错误残留时反而要提交 —— 数据是好的，那条红字不该继续挂着。
        */
-      if (silent && state.error === null && sameData(state.playlists, next)) {
+      if (
+        silent &&
+        state.error === null &&
+        state.favoritePlaylistTagId === favoriteTagId &&
+        sameData(state.playlists, next)
+      ) {
         condition = includeHidden
         loadFreshAt = Date.now()
         loadFreshClient = clientNow
@@ -222,7 +242,7 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
       loadFreshAt = Date.now()
       loadFreshClient = clientNow
       loadFreshCondition = includeHidden
-      set({ playlists: next, loading: false, error: null })
+      set({ playlists: next, favoritePlaylistTagId: favoriteTagId, loading: false, error: null })
     } catch (error) {
       if (mine !== sequence) return
       // 静默刷新失败不冒泡：手头这份还能用，下次切回来再试（不该为一次后台动作弹红字）
@@ -320,6 +340,64 @@ export const usePlaylists = create<PlaylistState>((set, get) => ({
       toast('封面已更新', 'success')
     } catch (error) {
       toast('封面上传失败', 'error', error instanceof Error ? error.message : undefined)
+    }
+  },
+
+  setPlaylistFavorite: async (id, favorite) => {
+    if (get().savingPlaylistFavorites.has(id)) return
+    const playlist = get().playlists.find((entry) => entry.id === id)
+    if (!playlist || !isUserPlaylist(playlist)) return
+    set((state) => ({ savingPlaylistFavorites: new Set([...state.savingPlaylistFavorites, id]) }))
+    try {
+      const api = requireClient()
+      let tag = await findPlaylistTag(api, PLAYLIST_FAVORITE_TAG_NAME)
+      if (!tag && favorite) {
+        try {
+          tag = await createPlaylistTag(api, PLAYLIST_FAVORITE_TAG_NAME)
+        } catch (error) {
+          // 另一端可能刚创建了同名标签。
+          tag = await findPlaylistTag(api, PLAYLIST_FAVORITE_TAG_NAME)
+          if (!tag) throw error
+        }
+      }
+      if (api !== currentClient()) return
+      if (!tag) {
+        set({ favoritePlaylistTagId: null })
+        return
+      }
+      const tags = await getPlaylistTags(api, id)
+      if (api !== currentClient()) return
+      const ids = new Set((tags ?? []).map((item) => item.id))
+      if (favorite) ids.add(tag.id)
+      else ids.delete(tag.id)
+      const result = await setPlaylistTags(api, id, [...ids])
+      if (api !== currentClient()) return
+      // 让收藏变更前发出的列表请求作废。
+      sequence++
+      set((state) => ({
+        favoritePlaylistTagId: tag.id,
+        loading: false,
+        playlists: state.playlists.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                labels: [
+                  ...item.labels.filter((label) => !label.startsWith('tag:')),
+                  ...result.map((saved) => 'tag:' + saved.id)
+                ]
+              }
+            : item
+        )
+      }))
+      toast(favorite ? '已收藏歌单' : '已取消收藏歌单', 'success')
+    } catch (error) {
+      toast('歌单收藏保存失败', 'error', error instanceof Error ? error.message : undefined)
+    } finally {
+      set((state) => ({
+        savingPlaylistFavorites: new Set(
+          [...state.savingPlaylistFavorites].filter((item) => item !== id)
+        )
+      }))
     }
   },
 

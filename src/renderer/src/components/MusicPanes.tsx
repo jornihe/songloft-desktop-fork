@@ -21,7 +21,7 @@ import { addRadios, deleteSong, getFacets, getSongs } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLibrary } from '@/state/useLibrary'
 import { isDeletablePlaylist, usePlaylists } from '@/state/usePlaylists'
-import { isUserPlaylist, playlistGroup } from '@shared/playlist'
+import { isFavoritePlaylist, isUserPlaylist, playlistGroup } from '@shared/playlist'
 import { useSongInfo } from '@/state/song-info'
 import { useSettings } from '@/state/useSettings'
 import { usePaneView } from '@/state/usePaneView'
@@ -1687,6 +1687,9 @@ export function PlaylistsPane({
   // 这里只管「调它 + 用 playlists 渲染」。
   const playlists = usePlaylists((s) => s.playlists)
   const loading = usePlaylists((s) => s.loading)
+  const favoriteTagId = usePlaylists((s) => s.favoritePlaylistTagId)
+  const savingFavorites = usePlaylists((s) => s.savingPlaylistFavorites)
+  const saveFavorite = usePlaylists((s) => s.setPlaylistFavorite)
   const load = usePlaylists((s) => s.load)
   const [showHidden, setShowHidden] = useState(false)
   const [playlistSearch, setPlaylistSearch] = useState('')
@@ -1739,12 +1742,13 @@ export function PlaylistsPane({
         grad: gradOf(p.name),
         cv: Number(gradOf(p.name).slice(1)) || 1,
         hid: p.labels.includes('hidden'),
-        pinned: Boolean(p.pinned_at)
+        pinned: Boolean(p.pinned_at),
+        favorite: isFavoritePlaylist(p, favoriteTagId)
       }
     })
     // 「显示隐藏」关着时不渲染隐藏卡（数据可能仍带着：store.load 的 includeHidden 口径由这里兜）
     return showHidden ? items : items.filter((c) => !c.hid)
-  }, [playlists, showHidden])
+  }, [playlists, showHidden, favoriteTagId])
   const filteredCards = cards.filter((card) =>
     card.name.toLocaleLowerCase().includes(playlistSearch.trim().toLocaleLowerCase())
   )
@@ -1755,7 +1759,7 @@ export function PlaylistsPane({
     { id: 'other', title: '其他歌单' }
   ].map((group) => ({
     ...group,
-    cards: filteredCards.filter((card) => playlistGroup(card.pl) === group.id)
+    cards: filteredCards.filter((card) => playlistGroup(card.pl, favoriteTagId) === group.id)
   }))
 
   const detail = useMemo(
@@ -1839,6 +1843,10 @@ export function PlaylistsPane({
       pickCover(card.pl.id)
       return
     }
+    if (k === 'favorite') {
+      void saveFavorite(card.pl.id, !card.favorite)
+      return
+    }
     if (k === 'pin') {
       void usePlaylists.getState().setPinned(card.pl.id, !card.pinned)
       notify(card.pinned ? '已取消置顶「' + name + '」' : '已置顶「' + name + '」')
@@ -1885,6 +1893,9 @@ export function PlaylistsPane({
         key={detail.key}
         playlist={detail}
         pinned={detail.pinned}
+        playlistFavorite={detail.favorite}
+        savingFavorite={savingFavorites.has(detail.pl.id)}
+        onToggleFavorite={() => void saveFavorite(detail.pl.id, !detail.favorite)}
         allNames={cards.map((c) => c.name)}
         onBack={onBack}
         onRename={(name, desc) => {
@@ -2018,10 +2029,17 @@ export function PlaylistsPane({
       ) : (
         <div className="flex flex-col gap-4">
           {playlistGroups
-            .filter((group) => group.cards.length)
+            .filter(
+              (group) => group.cards.length || (group.id === 'favorite' && !playlistSearch.trim())
+            )
             .map((group) => (
               <section aria-label={group.title} key={group.id} className="flex flex-col gap-2">
                 <h2 className="text-ink text-ui font-semibold">{group.title}</h2>
+                {!group.cards.length ? (
+                  <p className="text-ink-3 text-label">
+                    打开歌单后点击「收藏歌单」，即可在这里找到。
+                  </p>
+                ) : null}
                 <div className="pl-grid grid grid-cols-[repeat(auto-fill,minmax(min(100%,210px),1fr))] gap-2">
                   {group.cards.map((p) => (
                     <div
@@ -2140,6 +2158,16 @@ export function PlaylistsPane({
             <span>更换封面…</span>
           </button>
           {RM_SEP}
+          <button
+            className={`${RMI}${plMenuCard.favorite ? ' on' : ''}`}
+            role="menuitem"
+            data-plm="favorite"
+            disabled={savingFavorites.has(plMenuCard.pl.id)}
+            onClick={() => plMenuAct('favorite')}
+          >
+            <Icon name="i-heart" />
+            <span>{plMenuCard.favorite ? '取消收藏歌单' : '收藏歌单'}</span>
+          </button>
           <button
             className={`${RMI}${plMenuCard.pinned ? ' on' : ''}`}
             role="menuitem"

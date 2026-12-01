@@ -49,28 +49,21 @@ export default {
     },
     {
       id: 'extensions-store',
-      title: '插件商店：四张卡与四档动作',
+      title: '插件商店：安装入口与状态',
       run: "window.__t.click('button', '扩展商店')",
       timeoutMs: 15000,
       expect: {
         storeCards: exactly(4),
         storeNames: containsAll('封面墙', '歌词补全', '豆瓣标签', '专辑墙'),
-        storeActions: containsAll('安装', '立即更新', '重新安装', '卸载', '覆盖安装')
+        storeActions: containsAll('安装', '已安装', '入口冲突')
       }
     },
     {
-      id: 'uninstall-prompt',
-      title: '已安装扩展卡片可以打开卸载确认',
-      run: "window.__t.clickLabel('卸载扩展：歌词补全')",
-      probe: "window.__t.innerTextOf('[aria-labelledby=cf-title]')",
-      expect: { probe: containsAll('卸载「歌词补全」', '取消') }
-    },
-    {
-      id: 'uninstall-cancel',
-      title: '取消卸载后仍可使用已安装扩展',
-      run: "window.__t.click('[aria-labelledby=cf-title] button', '取消')",
-      probe: "window.__t.vis('[aria-label=卸载扩展：歌词补全]').length",
-      expect: { probe: exactly(1) }
+      id: 'store-readonly-for-installed',
+      title: '商店只显示已安装状态，管理动作留在扩展页',
+      run: '"OK"',
+      probe: "window.__t.texts('.ext-card button').filter(s => /卸载|重装|更新/.test(s)).length",
+      expect: { probe: exactly(0) }
     },
     {
       id: 'source-menu',

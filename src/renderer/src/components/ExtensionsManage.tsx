@@ -21,6 +21,8 @@ export function ExtensionsManage({
   onUpdate,
   onUpdateAll,
   onUninstall,
+  onReinstall,
+  reinstalling,
   onUpload,
   onRefresh,
   onCleanup,
@@ -38,6 +40,8 @@ export function ExtensionsManage({
   onUpdate: (id: string) => void
   onUpdateAll: () => void
   onUninstall: (id: string) => void
+  onReinstall: (id: string) => void
+  reinstalling: string | null
   onUpload: (file: File) => void
   onRefresh: () => void
   onCleanup: () => void
@@ -205,7 +209,7 @@ export function ExtensionsManage({
                   </div>
                 ) : null}
                 <div className="ext-card-foot">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {canOpen.has(entry.id) ? (
                       <button
                         className="ext-btn"
@@ -224,7 +228,17 @@ export function ExtensionsManage({
                     </button>
                     <button
                       type="button"
+                      className="ext-btn"
+                      aria-label={'重装扩展：' + entry.name}
+                      disabled={reinstalling !== null}
+                      onClick={() => onReinstall(entry.id)}
+                    >
+                      {reinstalling === entry.id ? '重装中…' : '重装'}
+                    </button>
+                    <button
+                      type="button"
                       className="ext-btn danger"
+                      disabled={reinstalling === entry.id}
                       aria-label={'卸载扩展：' + entry.name}
                       onClick={() => onUninstall(entry.id)}
                     >

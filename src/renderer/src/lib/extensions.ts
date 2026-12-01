@@ -238,8 +238,6 @@ export const installedExts: InstalledExt[] = [
 ]
 
 /** 商店条目的动作档位：宿主不兼容 / 入口冲突 / 可更新 / 已装最新 / 未装（判定顺序不可反） */
-export type StoreActionKind = 'install' | 'update' | 'installed' | 'conflict' | 'blocked'
-
 /** 扩展商店条目。installed/hasUpdate/conflict 由后端判，这里 mock 时直接给结论 */
 export type StoreExt = {
   id: string

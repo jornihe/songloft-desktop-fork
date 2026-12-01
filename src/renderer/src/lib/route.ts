@@ -16,12 +16,13 @@ import type { NativeRoute } from '@/state/useUi'
 
 /** 原生面的页面槽（DOM 里一个 `.page-keep` 一份） */
 export type SlotName =
-  'home' | 'library' | 'favorites' | 'recent' | 'search' | 'playlists' | 'settings'
+  'home' | 'library' | 'remote' | 'favorites' | 'recent' | 'search' | 'playlists' | 'settings'
 
 /** 槽的固定顺序（只为让 DOM 次序稳定，与可见性无关） */
 export const SLOT_ORDER: readonly SlotName[] = [
   'home',
   'library',
+  'remote',
   'favorites',
   'recent',
   'search',
@@ -39,6 +40,8 @@ export function slotOf(route: NativeRoute): SlotName {
     case 'local':
     case 'radio':
       return 'library'
+    case 'remote':
+      return 'remote'
     case 'favorites':
       return 'favorites'
     case 'recent':
@@ -64,6 +67,8 @@ export function navIdOf(route: NativeRoute): PaneId {
       return 'library'
     case 'radio':
       return 'radio'
+    case 'remote':
+      return 'remote'
     case 'favorites':
       return 'liked'
     case 'recent':
@@ -93,6 +98,8 @@ export function routeOfNav(id: PaneId): NativeRoute {
       return { name: 'playlists' }
     case 'radio':
       return { name: 'radio' }
+    case 'remote':
+      return { name: 'remote' }
     case 'search':
       return { name: 'search' }
     case 'settings':
@@ -123,6 +130,7 @@ export function restorableOf(route: NativeRoute): RestorablePane | null {
     case 'playlist':
       return 'playlists'
     case 'settings':
+    case 'remote':
     case 'search':
       return null
   }
@@ -154,6 +162,7 @@ const GUEST_BLOCKED: ReadonlySet<NativeRoute['name']> = new Set([
   'library',
   'folders',
   'radio',
+  'remote',
   'playlists',
   'playlist',
   'search'
