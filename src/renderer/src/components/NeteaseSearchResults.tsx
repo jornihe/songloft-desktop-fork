@@ -2,18 +2,27 @@ import { useEffect, useRef, useState } from 'react'
 import type { ApiClient } from '@/api/client'
 import {
   neteaseErrorMessage,
+  playNeteaseOnSpeaker,
   prepareNeteaseTrack,
   searchNetease,
+  type NeteasePlaybackTarget,
   type NeteaseTrack
 } from '@/api/netease'
 import { formatDuration } from '@/lib/format'
 import { usePlayer } from '@/state/usePlayer'
 import { toast } from '@/state/useToasts'
 
+const PLAY_ACTIONS = [
+  { target: 'player', label: '电脑播放', className: 'btn-solid' },
+  { target: 'speaker', label: '音箱播放', className: 'btn-soft' }
+] as const
+
 export function NeteaseSearchResults({ client, query }: { client: ApiClient; query: string }) {
   const [songs, setSongs] = useState<NeteaseTrack[] | null>(null)
   const [error, setError] = useState('')
-  const [preparing, setPreparing] = useState<number | null>(null)
+  const [preparing, setPreparing] = useState<{ id: number; target: NeteasePlaybackTarget } | null>(
+    null
+  )
   const playback = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -40,17 +49,35 @@ export function NeteaseSearchResults({ client, query }: { client: ApiClient; que
     }
   }, [client, query])
 
-  const play = async (track: NeteaseTrack) => {
+  const play = async (track: NeteaseTrack, target: NeteasePlaybackTarget) => {
     if (playback.current) return
     const controller = new AbortController()
     playback.current = controller
-    setPreparing(track.id)
+    setPreparing({ id: track.id, target })
     try {
+      if (target === 'speaker') {
+        const { speaker, currentSong } = await playNeteaseOnSpeaker(
+          client,
+          track,
+          controller.signal
+        )
+        if (!controller.signal.aborted) {
+          toast(
+            (speaker || '音箱') + '正在播放《' + (currentSong?.title || track.title) + '》',
+            'success'
+          )
+        }
+        return
+      }
       const song = await prepareNeteaseTrack(client, track, controller.signal)
       if (controller.signal.aborted) return
       await usePlayer.getState().playSongs([song], 0, { type: 'search', key: query })
     } catch (cause: unknown) {
-      if (!controller.signal.aborted) toast(neteaseErrorMessage(cause, '网易云歌曲暂时无法播放'))
+      if (!controller.signal.aborted) {
+        const fallback =
+          target === 'speaker' ? '音箱播放失败，请稍后重试' : '网易云歌曲暂时无法播放'
+        toast(neteaseErrorMessage(cause, fallback), 'error')
+      }
     } finally {
       if (playback.current === controller) {
         playback.current = null
@@ -86,15 +113,24 @@ export function NeteaseSearchResults({ client, query }: { client: ApiClient; que
                   </div>
                 </div>
                 <span className="text-ink-3 text-label">{formatDuration(track.duration)}</span>
-                <button
-                  className="btn-solid shrink-0"
-                  type="button"
-                  disabled={preparing !== null}
-                  aria-label={'播放 ' + track.title}
-                  onClick={() => void play(track)}
-                >
-                  {preparing === track.id ? '准备中…' : '播放'}
-                </button>
+                <div className="flex shrink-0 gap-2">
+                  {PLAY_ACTIONS.map(({ target, label, className }) => (
+                    <button
+                      key={target}
+                      className={
+                        className + ' min-w-20 justify-center whitespace-nowrap disabled:opacity-60'
+                      }
+                      type="button"
+                      disabled={preparing !== null}
+                      aria-label={label + ' ' + track.title}
+                      onClick={() => void play(track, target)}
+                    >
+                      {preparing?.id === track.id && preparing.target === target
+                        ? '准备中…'
+                        : label}
+                    </button>
+                  ))}
+                </div>
               </li>
             )
           })}
