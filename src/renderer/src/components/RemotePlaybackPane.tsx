@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import type { Song } from '@shared/types'
+import type { ApiClient } from '@/api/client'
+import { getSong } from '@/api/endpoints'
+import { RMI } from '@/lib/wbui'
 import { useAuth } from '@/state/useAuth'
 import { useDlna } from '@/state/dlna'
-import { getManagedSpeakers, useRemotePlayback } from '@/state/remotePlayback'
+import { getManagedSpeakers, remoteQueueRow, useRemotePlayback } from '@/state/remotePlayback'
+import { usePlaylists } from '@/state/usePlaylists'
+import { LibraryList } from './LibraryCore'
+import { menuKeys, ptRect, useRmenu, type RmenuState } from './rmenu'
 import { Icon } from './ui/Icon'
 
 export function RemotePlaybackPane({ active }: { active: boolean }) {
@@ -13,16 +20,119 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
     useRemotePlayback()
   const [speakers, setSpeakers] = useState<Awaited<ReturnType<typeof getManagedSpeakers>>>([])
   const [speakerRefresh, setSpeakerRefresh] = useState(0)
-  const targets = [
-    ...speakers,
-    ...devices.map((device) => ({
-      protocol: 'dlna' as const,
-      key: 'dlna:' + device.id,
-      name: device.name,
-      device
-    }))
-  ]
+  const targets = useMemo(
+    () => [
+      ...speakers,
+      ...devices.map((device) => ({
+        protocol: 'dlna' as const,
+        key: 'dlna:' + device.id,
+        name: device.name,
+        device
+      }))
+    ],
+    [devices, speakers]
+  )
   const target = targets.find((entry) => entry.key === targetKey)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [menu, setMenu] = useState<RmenuState>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useRmenu(menu, setMenu, menuRef, { closeSel: '[aria-haspopup="menu"]' })
+  const menuItem = active ? queue.find((item) => item.key === menu?.id) : undefined
+  const favoriteIds = usePlaylists((s) => s.favoriteIds)
+  const [legacy, setLegacy] = useState<{ client: ApiClient; songs: Map<number, Song> }>()
+  const [speakerTrack, setSpeakerTrack] = useState<{
+    session: typeof session
+    key: string | null
+  }>()
+  const songs = legacy?.client === client ? legacy?.songs : undefined
+  const rows = queue.map((item) =>
+    remoteQueueRow(item, item.netease ? undefined : songs?.get(item.id))
+  )
+  const favoriteId = (key: string): number | undefined => {
+    const item = queue.find((entry) => entry.key === key)
+    return item?.netease ? item.libraryId : item?.id
+  }
+  const favorites = new Set(
+    queue.filter((item) => favoriteIds.has(favoriteId(item.key) ?? 0)).map((item) => item.key)
+  )
+  const current =
+    session &&
+    ('queue' in session
+      ? session.queue[session.index]?.key
+      : speakerTrack?.session === session
+        ? speakerTrack.key
+        : session.initialKey)
+
+  const playAt = (key: string): void => {
+    const index = queue.findIndex((item) => item.key === key)
+    if (target && !busy && index >= 0) void start(target, index)
+  }
+  const openMenu = (id: string, event: MouseEvent<HTMLElement>): void => {
+    if (event.type === 'contextmenu') {
+      event.preventDefault()
+      setMenu({ id, rect: ptRect(event.clientX, event.clientY) })
+    } else
+      setMenu(menu?.id === id ? null : { id, rect: event.currentTarget.getBoundingClientRect() })
+  }
+
+  useEffect(() => {
+    if (!active || !client) return
+    void usePlaylists.getState().loadFavorites()
+    let mounted = true
+    const ids = [
+      ...new Set(queue.filter((item) => !item.row && !item.netease).map((item) => item.id))
+    ]
+    void (async () => {
+      const metadata = new Map<number, Song>()
+      for (let index = 0; index < ids.length && mounted; index += 4) {
+        const batch = await Promise.allSettled(
+          ids.slice(index, index + 4).map((id) => getSong(client, id))
+        )
+        for (const result of batch)
+          if (result.status === 'fulfilled') metadata.set(result.value.id, result.value)
+      }
+      if (mounted) setLegacy({ client, songs: metadata })
+    })()
+    return () => {
+      mounted = false
+    }
+  }, [active, client, queue])
+
+  useEffect(() => {
+    if (!active || !session || !('client' in session)) return
+    let mounted = true
+    let pending = false
+    const refresh = async (): Promise<void> => {
+      if (pending) return
+      pending = true
+      try {
+        const result = await session.client.request<{
+          success: boolean
+          data?: { playlist_id: number; current_song?: { id: number }; state?: string }
+        }>('/jsplugin/miot/player/status', {
+          query: { account_id: session.target.account_id, device_id: session.target.device_id },
+          timeoutMs: 4_000
+        })
+        if (!mounted || !result.success || !result.data) return
+        const data = result.data
+        const key =
+          data.playlist_id === session.playlistId && data.state !== 'stopped'
+            ? (session.songKeys.get(data.current_song?.id ?? 0) ?? null)
+            : null
+        setSpeakerTrack({ session, key })
+      } catch {
+        // 状态不可用时保留最近一次设备反馈。
+      } finally {
+        pending = false
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 4_000)
+    return () => {
+      mounted = false
+      window.clearInterval(timer)
+    }
+  }, [active, session])
 
   useEffect(() => {
     selectAccount()
@@ -147,49 +257,72 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
         </div>
       ) : null}
       {queue.length ? (
-        <ol className="divide-y divide-line overflow-hidden rounded-lg border border-line">
-          {queue.map((item, index) => {
-            const current =
-              session && 'queue' in session && session.queue[session.index]?.key === item.key
-            return (
-              <li
-                key={item.key}
-                className={`flex items-center gap-3 px-3 py-2 ${current ? 'bg-accent-soft' : ''}`}
-              >
-                <span className="w-5 shrink-0 text-right text-ui text-ink-3">{index + 1}</span>
-                <button
-                  type="button"
-                  title={item.title}
-                  aria-label={'远程播放 ' + item.title}
-                  disabled={busy || !target}
-                  className="min-w-0 flex-1 text-left"
-                  onClick={() => {
-                    if (target) void start(target, index)
-                  }}
-                >
-                  <span className="block truncate text-ui font-semibold text-ink">
-                    {item.title}
-                  </span>
-                  {item.artist ? (
-                    <span className="block truncate text-label text-ink-3">{item.artist}</span>
-                  ) : null}
-                </button>
-                <button
-                  type="button"
-                  className="ext-btn"
-                  aria-label={'移除 ' + item.title}
-                  disabled={busy}
-                  onClick={() => saveQueue(queue.filter((entry) => entry.key !== item.key))}
-                >
-                  移除
-                </button>
-              </li>
-            )
-          })}
-        </ol>
+        <div className="remote-queue-table" role="region" aria-label="远程播放队列" tabIndex={0}>
+          <LibraryList
+            flow
+            songs={rows}
+            view="list"
+            current={current ?? null}
+            selected={current ?? selected}
+            withSrc
+            withAct
+            locLabel="服务器"
+            favs={favorites}
+            canFavorite={(key) => favoriteId(key) !== undefined}
+            moreId={menu?.id}
+            onSelect={setSelected}
+            onPlay={!busy && target ? playAt : undefined}
+            onFav={(key) => {
+              const id = favoriteId(key)
+              if (id === undefined) return
+              void usePlaylists
+                .getState()
+                .setFavorite(id, !favoriteIds.has(id), { radio: songs?.get(id)?.type === 'radio' })
+            }}
+            onMore={openMenu}
+          />
+        </div>
       ) : (
         <p className="text-ui text-ink-3">从搜索结果或底部播放栏加入歌曲。</p>
       )}
+      {menu && menuItem ? (
+        <div
+          ref={menuRef}
+          className="rmenu outline-none"
+          role="menu"
+          tabIndex={-1}
+          data-rmenu={menu.id}
+          onKeyDown={menuKeys}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className={RMI}
+            disabled={busy || !target}
+            onClick={() => {
+              setMenu(null)
+              playAt(menu.id)
+            }}
+          >
+            <Icon name="i-play" />
+            从这首播放
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={RMI}
+            disabled={busy}
+            onClick={() => {
+              setMenu(null)
+              saveQueue(queue.filter((entry) => entry.key !== menu.id))
+            }}
+          >
+            <Icon name="i-close" />
+            从远程队列移除
+          </button>
+        </div>
+      ) : null}
     </section>
   )
 }

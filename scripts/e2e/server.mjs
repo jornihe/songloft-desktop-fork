@@ -419,6 +419,7 @@ const pluginKeepAlive = { plugins: ['lyric-plus'] }
  * 而且界面刻意**不回填**它 —— 订阅源管理里那一行的输入框永远是空的，只在占位符里露出末尾四位。
  * 给一份初始值，那一行才看得见「已配置（末尾 wxyz）」这个状态。
  */
+const mockSpeakerTracks = new Map()
 let githubDiscoveryToken = 'ghp_e2eDiscoveryTokenWXYZ'
 
 /**
@@ -578,7 +579,18 @@ async function handlePlugins(req, res, path) {
     if (path === '/api/v1/jsplugin/miot/player/play') {
       const body = await readJsonBody(req)
       const exists = PLAYLIST_SONGS[body.playlist_id]?.includes(body.song_id)
+      if (exists)
+        mockSpeakerTracks.set(body.device_id, {
+          playlist_id: body.playlist_id,
+          current_song: { id: body.song_id },
+          state: 'playing'
+        })
       json(res, 200, { success: Boolean(exists), error: exists ? undefined : 'wrong queue' })
+      return true
+    }
+    if (path === '/api/v1/jsplugin/miot/player/status') {
+      const deviceId = new URL(req.url, 'http://localhost').searchParams.get('device_id')
+      json(res, 200, { success: true, data: mockSpeakerTracks.get(deviceId) })
       return true
     }
     if (path.startsWith('/api/v1/jsplugin/miot/player/')) {
@@ -1278,6 +1290,20 @@ const server = createServer(async (req, res) => {
   if (m) {
     const pid = Number(m[1])
     const ids = pid === 1 ? FAVORITE_IDS : (PLAYLIST_SONGS[pid] ?? [])
+    if (process.env.MOCK_REMOTE_PLAYBACK === '1' && req.method === 'POST') {
+      const body = await readJsonBody(req)
+      const additions = body.song_ids.filter((id) => !ids.includes(id))
+      const playlist = PLAYLISTS.find((item) => item.id === pid)
+      if (!playlist) return json(res, 404, { error: '歌单不存在' })
+      const next = [...ids, ...additions]
+      if (pid === 1) FAVORITE_IDS.splice(0, FAVORITE_IDS.length, ...next)
+      else PLAYLIST_SONGS[pid] = next
+      playlist.song_count = next.length
+      return json(res, 200, {
+        added: additions.length,
+        skipped: body.song_ids.length - additions.length
+      })
+    }
     const songs = ids.map((sid) => SONGS.find((s) => s.id === sid)).filter(Boolean)
     return json(res, 200, { songs, total: songs.length })
   }

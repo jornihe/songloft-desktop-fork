@@ -105,19 +105,14 @@ function HomeFeature({
   activate: () => void
 }) {
   return (
-    <button
-      type="button"
-      className="home-feature"
-      data-art={cover ? 'true' : undefined}
-      onClick={activate}
-    >
-      {cover ? <CoverImg raw={cover} width={640} /> : null}
-      <span className="home-feature-content">
+    <button type="button" className="home-feature" onClick={activate}>
+      <span className="home-feature-art">
         <Icon name={icon} />
-        <span className="min-w-0">
-          <strong>{label}</strong>
-          {caption ? <span className="truncate">{caption}</span> : null}
-        </span>
+        {cover ? <CoverImg raw={cover} width={384} fit="contain" /> : null}
+      </span>
+      <span className="home-feature-content">
+        <strong>{label}</strong>
+        {caption ? <span title={caption}>{caption}</span> : null}
       </span>
     </button>
   )
@@ -268,14 +263,14 @@ export function HomePane({
 
   return (
     <div className="content on home-overview min-h-full min-w-0" data-pane="home">
-      <div className="home-head flex items-center justify-between gap-2">
+      <div className="home-head flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-ink text-head font-bold">首页</h1>
         <button type="button" className="btn-solid" onClick={onRandom}>
           <Icon name="i-shuffle" />
           随机播放
         </button>
       </div>
-      <div className="home-feature-grid" data-count={features.length} aria-label="快捷入口">
+      <div className="home-feature-grid" role="group" aria-label="快捷入口">
         {features.map((feature) => (
           <HomeFeature key={feature.label} {...feature} />
         ))}

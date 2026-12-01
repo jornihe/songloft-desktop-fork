@@ -13,6 +13,8 @@ import {
   setPlaylistVisibility
 } from '@/api/endpoints'
 import { prepareNeteaseTrack, type NeteaseTrack } from '@/api/netease'
+import { gradOf } from '@/lib/grad-of'
+import { rowDuration, rowFormat, songToRow, type LibraryRow } from '@/lib/song-row'
 import { buildSongUrl } from '@/lib/url'
 import { useDlna } from './dlna'
 import { useAuth } from './useAuth'
@@ -20,7 +22,34 @@ import { toast } from './useToasts'
 
 const MIOT = '/jsplugin/miot'
 const QUEUE_DESCRIPTION = 'SongLoft Desktop · 远程播放队列'
-type QueueItem = { key: string; title: string; artist: string; id: number; netease?: NeteaseTrack }
+type QueueItem = {
+  key: string
+  title: string
+  artist: string
+  id: number
+  netease?: NeteaseTrack
+  row?: LibraryRow
+  libraryId?: number
+}
+
+type QueueTrackInfo = { format?: string; bitrate?: number; libraryId?: number }
+
+export function remoteQueueRow(item: QueueItem, song?: Song): LibraryRow {
+  if (song) return { ...songToRow(song), id: item.key }
+  if (item.row) return item.row
+  return {
+    id: item.key,
+    t: item.title,
+    r: item.artist,
+    b: item.netease?.album ?? '',
+    cv: gradOf(item.title),
+    cvUrl: item.netease?.cover,
+    src: item.netease ? 'net' : undefined,
+    sourceLabel: item.netease ? '网易云' : '—',
+    f: '',
+    d: rowDuration(item.netease?.duration ?? 0)
+  }
+}
 type Speaker = {
   protocol: 'miot'
   key: string
@@ -36,7 +65,13 @@ type Session =
       index: number
       status?: DlnaStatus
     }
-  | { target: Speaker; client: ApiClient; playlistId: number }
+  | {
+      target: Speaker
+      client: ApiClient
+      playlistId: number
+      initialKey: string
+      songKeys: Map<number, string>
+    }
 
 export async function getManagedSpeakers(client: ApiClient): Promise<Speaker[]> {
   const result = await client.request<{
@@ -216,7 +251,10 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
           start_position: 'first',
           play_mode: 'order'
         })
-        if (accountKey() === account) set({ session: { target, client, playlistId } })
+        if (accountKey() === account) {
+          const songKeys = new Map(songs.map((song, offset) => [song.id, queue[offset].key]))
+          set({ session: { target, client, playlistId, initialKey: queue[index].key, songKeys } })
+        }
       } else {
         const dlna = useDlna.getState()
         if (dlna.casting) await dlna.disconnect()
@@ -304,7 +342,7 @@ export function subscribeRemoteCast(): () => void {
   })
 }
 
-export function enqueueRemote(song: Song | NeteaseTrack, isNetease = false): void {
+export function enqueueRemote(song: Song | NeteaseTrack, neteaseInfo?: QueueTrackInfo): void {
   const { selectAccount } = useRemotePlayback.getState()
   selectAccount()
   const { account, queue, saveQueue } = useRemotePlayback.getState()
@@ -316,20 +354,39 @@ export function enqueueRemote(song: Song | NeteaseTrack, isNetease = false): voi
     toast('请先将本机文件导入服务器曲库，再加入远程队列', 'info')
     return
   }
-  const key = (isNetease ? 'netease:' : 'song:') + song.id
+  const netease = 'cover' in song ? song : undefined
+  const key = (netease ? 'netease:' : 'song:') + song.id
   if (queue.some((item) => item.key === key)) {
     toast('已在远程队列中', 'info')
     return
   }
-  saveQueue([
-    ...queue,
-    {
-      key,
-      id: song.id,
-      title: song.title,
-      artist: song.artist ?? '',
-      ...(isNetease ? { netease: song as NeteaseTrack } : {})
-    }
-  ])
+  const item: QueueItem = {
+    key,
+    id: song.id,
+    title: song.title,
+    artist: song.artist ?? '',
+    ...(netease ? { netease, libraryId: neteaseInfo?.libraryId } : {})
+  }
+  const row = remoteQueueRow(item, 'type' in song ? song : undefined)
+  const { t, r, b, cv, cvUrl, src, sourceLabel, d, f } = row
+  item.row = {
+    id: key,
+    t,
+    r,
+    b,
+    cv,
+    cvUrl,
+    src,
+    sourceLabel: sourceLabel ?? (src === 'loc' ? '服务器' : undefined),
+    d,
+    f: neteaseInfo
+      ? rowFormat({
+          format: neteaseInfo.format ?? '',
+          bit_rate: neteaseInfo.bitrate ?? 0,
+          is_live: false
+        })
+      : f
+  }
+  saveQueue([...queue, item])
   toast('已加入远程队列', 'success')
 }

@@ -10,7 +10,6 @@ import { usePlaylists, regularPlaylists } from '@/state/usePlaylists'
 import { useSearch } from '@/state/useSearch'
 import { usePlugins } from '@/state/usePlugins'
 import { LibraryList } from './LibraryCore'
-import { enqueueRemote } from '@/state/remotePlayback'
 import { NeteaseSearchResults } from './NeteaseSearchResults'
 import { Icon } from './ui/Icon'
 import { toast } from '@/state/useToasts'
@@ -242,10 +241,7 @@ export function SearchPane({
                   onSelect={onSelect}
                   onPlay={playSong}
                   onFav={toggleFav}
-                  onQueue={(id) => {
-                    const song = songs.find((entry) => String(entry.id) === id)
-                    if (song) enqueueRemote(song)
-                  }}
+                  addSource={(id) => songs.find((entry) => String(entry.id) === id)}
                 />
               </section>
             ) : null}

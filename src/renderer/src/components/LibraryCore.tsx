@@ -2,6 +2,7 @@ import { useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
 import type { Song } from '@/lib/data'
 import { explorerSelect } from '@/lib/row-select'
 import { CARD, CV, GF, GM, GS, GS_FLOW, LT, LT_FLOW, RB, ROW } from '@/lib/wbui'
+import { AddTrackButton, type TrackAddSource } from './AddTrackButton'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
@@ -45,12 +46,13 @@ export function TrackRow({
   withAct,
   actKind = 'fav',
   favOn = false,
+  favoriteAvailable = true,
   moreId,
   locLabel,
   onSelect,
   onPlay,
   onFav,
-  onQueue,
+  addSource,
   onMore,
   onRemove
 }: {
@@ -65,6 +67,7 @@ export function TrackRow({
   withAct?: boolean
   actKind?: 'fav' | 'del'
   favOn?: boolean
+  favoriteAvailable?: boolean
   moreId?: string
   locLabel?: string
   /** 单击行。多选模型下库层只透传事件，语义由上层（LibraryList 的 rowClick）裁决 */
@@ -72,7 +75,7 @@ export function TrackRow({
   /** 双击行起播（旧 renderer 同交互：单击只选中） */
   onPlay?: () => void
   onFav?: (id: string) => void
-  onQueue?: (id: string) => void
+  addSource?: TrackAddSource
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
 }) {
@@ -101,11 +104,17 @@ export function TrackRow({
         {song.cvUrl ? <CoverImg raw={song.cvUrl} width={96} /> : null}
       </span>
       <span className="c-t">
-        <span className="tt">{song.t}</span>
+        <span className="tt" title={song.t}>
+          {song.t}
+        </span>
         {song.hid ? <i className={HID_TAG}>已隐藏</i> : null}
       </span>
-      <span className="c-r">{song.r}</span>
-      <span className="c-b">{song.b}</span>
+      <span className="c-r" title={song.r}>
+        {song.r}
+      </span>
+      <span className="c-b" title={song.b}>
+        {song.b}
+      </span>
       {withTime ? <span className="c-y">{song.pt}</span> : null}
       {withSrc ? (
         <span className="c-bd">
@@ -136,33 +145,21 @@ export function TrackRow({
             </Tooltip>
           ) : (
             <>
-              {onQueue ? (
-                <Tooltip content="加入远程队列">
+              {addSource ? <AddTrackButton source={addSource} className={`rowbtn ${RB}`} /> : null}
+              {favoriteAvailable ? (
+                <Tooltip content={favOn ? '取消收藏' : '收藏'}>
                   <button
-                    className={`rowbtn ${RB}`}
-                    aria-label="加入远程队列"
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onQueue(song.id)
+                    className={`rowbtn fav ${RB}${favOn ? ' on' : ''}`}
+                    aria-pressed={favOn ? 'true' : 'false'}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onFav?.(song.id)
                     }}
                   >
-                    <Icon name="i-cast" />
+                    <Icon name="i-heart" />
                   </button>
                 </Tooltip>
               ) : null}
-              <Tooltip content={favOn ? '取消收藏' : '收藏'}>
-                <button
-                  className={`rowbtn fav ${RB}${favOn ? ' on' : ''}`}
-                  aria-pressed={favOn ? 'true' : 'false'}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onFav?.(song.id)
-                  }}
-                >
-                  <Icon name="i-heart" />
-                </button>
-              </Tooltip>
               {onMore ? (
                 <Tooltip content="更多操作">
                   <button
@@ -390,13 +387,14 @@ export function LibraryList({
   actKind = 'fav',
   favAll = false,
   favs,
+  canFavorite,
   moreId,
   locLabel,
   footer,
   onSelect,
   onPlay,
   onFav,
-  onQueue,
+  addSource,
   onMore,
   onRemove
 }: {
@@ -414,6 +412,7 @@ export function LibraryList({
   actKind?: 'fav' | 'del'
   favAll?: boolean
   favs?: Set<string>
+  canFavorite?: (id: string) => boolean
   moreId?: string
   locLabel?: string
   /** 列表底部状态条（无限滚动的加载/到底提示）。渲染在列表根内部：内滚形态（LT/GS）
@@ -423,7 +422,7 @@ export function LibraryList({
   /** 双击行/卡片起播（传 id；调用方自己换算队列与起点） */
   onPlay?: (id: string) => void
   onFav?: (id: string) => void
-  onQueue?: (id: string) => void
+  addSource?: (id: string) => TrackAddSource | undefined
   onMore?: (id: string, e: MouseEvent<HTMLElement>) => void
   onRemove?: (id: string) => void
 }) {
@@ -460,12 +459,13 @@ export function LibraryList({
           withAct={withAct}
           actKind={actKind}
           favOn={favs ? favs.has(s.id) : favAll}
+          favoriteAvailable={canFavorite?.(s.id)}
           moreId={moreId}
           locLabel={locLabel}
           onSelect={(_, e) => rowClick(i, e)}
           onPlay={onPlay ? () => onPlay(s.id) : undefined}
           onFav={onFav}
-          onQueue={onQueue}
+          addSource={addSource?.(s.id)}
           onMore={onMore}
           onRemove={onRemove}
         />

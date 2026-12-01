@@ -3,7 +3,7 @@ import { Icon, RadioCover } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { PlayerProgress } from './PlayerProgress'
 import { QueuePanel } from './QueuePanel'
-import { enqueueRemote } from '@/state/remotePlayback'
+import { AddTrackButton } from './AddTrackButton'
 import { useAuth } from '@/state/useAuth'
 import { DlnaDialog } from './DlnaDialog'
 import { Tooltip } from './ui/Tooltip'
@@ -266,16 +266,7 @@ export function PlayerBar({
               </button>
             </Tooltip>
             {canEnqueue && currentSong && currentSong.id > 0 ? (
-              <Tooltip content="加入远程队列">
-                <button
-                  className={`icon-btn ${ICON_BTN}`}
-                  type="button"
-                  aria-label="将当前歌曲加入远程队列"
-                  onClick={() => enqueueRemote(currentSong)}
-                >
-                  <Icon name="i-plus" />
-                </button>
-              </Tooltip>
+              <AddTrackButton source={currentSong} className={ICON_BTN} />
             ) : null}
             <Tooltip content="桌面歌词">
               <button

@@ -21,7 +21,15 @@ import { useAuth } from '@/state/useAuth'
  *
  * 父容器必须有定位（relative）且收边（overflow-hidden）：本组件是 absolute inset-0 的一张图。
  */
-export function CoverImg({ raw, width }: { raw: string | null | undefined; width?: number }) {
+export function CoverImg({
+  raw,
+  width,
+  fit = 'cover'
+}: {
+  raw: string | null | undefined
+  width?: number
+  fit?: 'cover' | 'contain'
+}) {
   const baseUrl = useAuth((s) => s.client?.getMediaBaseUrl() ?? s.baseUrl ?? '')
   const accessToken = useAuth((s) => s.accessToken)
   const base = useMemo(
@@ -42,7 +50,7 @@ export function CoverImg({ raw, width }: { raw: string | null | undefined; width
       alt=""
       loading="lazy"
       draggable={false}
-      className="absolute inset-0 h-full w-full object-cover"
+      className={`absolute inset-0 h-full w-full ${fit === 'contain' ? 'object-contain' : 'object-cover'}`}
       onError={onError}
       onLoad={onLoad}
     />

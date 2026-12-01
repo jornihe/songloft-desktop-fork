@@ -694,15 +694,13 @@
   }
 
   .home-feature-grid {
-    @apply grid grid-cols-2 gap-2.5;
-  }
-
-  .home-feature-grid[data-count='3'] > :first-child {
-    grid-column: 1 / -1;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    @apply grid gap-3;
   }
 
   .home-feature {
-    @apply bg-surface-2 border-line relative flex min-h-20 min-w-0 items-end overflow-hidden rounded-card border text-left;
+    grid-template-columns: clamp(4.25rem, 11cqi, 8rem) minmax(0, 1fr);
+    @apply bg-surface-2 border-line grid min-w-0 items-center gap-3 rounded-card border p-2.5 text-left font-sans;
   }
 
   .home-feature:focus-visible,
@@ -710,40 +708,37 @@
     border-color: var(--color-accent);
   }
 
-  .home-feature[data-art='true']::after {
-    content: '';
-    @apply absolute inset-0;
-    background: linear-gradient(0deg, rgb(12 13 20 / 88%), rgb(12 13 20 / 42%) 58%, transparent);
+  .home-feature-art {
+    @apply bg-surface text-accent relative grid aspect-square min-w-0 place-items-center overflow-hidden rounded-ctl;
   }
 
   .home-feature-content {
-    @apply text-ink relative z-10 flex min-w-0 items-start gap-2 p-2.5;
+    @apply min-w-0 text-ink;
+    overflow-wrap: anywhere;
   }
 
   .home-feature-content strong {
-    @apply text-title block font-semibold;
+    @apply text-head block font-semibold leading-tight;
   }
 
   .home-feature-content strong + span {
-    @apply text-label mt-0.5 block;
+    @apply text-body text-ink-2 mt-1 line-clamp-2 font-normal leading-normal;
   }
 
-  .home-feature[data-art='true'] .home-feature-content {
-    @apply text-white;
+  .track-add-panel {
+    @apply bg-surface border-line shadow-pop z-50 min-w-34 rounded-menu border p-1;
   }
 
-  @container (min-width: 32rem) {
-    .home-feature-grid[data-count='3'] {
-      grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
-    }
+  .track-add-panel button:disabled {
+    @apply cursor-default opacity-55;
+  }
 
-    .home-feature-grid[data-count='3'] > :first-child {
-      grid-column: auto;
-    }
+  .remote-queue-table {
+    @apply min-w-0 overflow-x-auto;
+  }
 
-    .home-feature {
-      min-height: calc(var(--spacing) * 29);
-    }
+  .remote-queue-table > .lt {
+    min-width: 36rem;
   }
 
   .home-preview-sections,
