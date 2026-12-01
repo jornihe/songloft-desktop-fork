@@ -24,11 +24,11 @@ export default {
       expect: {
         pane: exactly('library'),
         pageTitle: exactly('曲库'),
-        pageSubtitle: containsAll('服务器', '全部 43 首', '本地 41', '网络 2'),
+        pageSubtitle: containsAll('全部 43 首', '服务器 41', '网络 2'),
         rows: atLeast(20),
-        libSrc: exactly('服务器全部'),
+        libSrc: exactly('全部'),
         libBrowse: exactly('全部'),
-        libSourceLabels: equals('服务器全部', '本地', '服务器', '网络', '电台'),
+        libSourceLabels: equals('全部', '服务器', '网络', '本地'),
         libBrowseLabels: equals('全部', '单曲', '专辑', '艺术家', '年代', '曲风', '地区')
       }
     },
@@ -65,11 +65,11 @@ export default {
     {
       id: 'type-all',
       title: '类型切回「全部」',
-      run: "window.__t.click('.lib-src button', '服务器全部')",
+      run: "window.__t.click('.lib-src button', '全部')",
       expect: {
         pageSubtitle: containsAll('全部 43 首'),
         rows: atLeast(20),
-        libSrc: exactly('服务器全部')
+        libSrc: exactly('全部')
       }
     },
     {

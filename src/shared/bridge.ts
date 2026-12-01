@@ -27,6 +27,7 @@ import type {
   SubtitleLyricState,
   SubtitleMenuRoom,
   SubtitleWindowBounds,
+  SubtitleOpenAnchor,
   TraySnapshot,
   WindowForm,
   WindowState
@@ -107,7 +108,7 @@ export interface SongloftBridge {
    */
   subtitle: {
     /** 主窗口：开 / 关歌词窗 */
-    setOpen(open: boolean): Promise<void>
+    setOpen(open: boolean, anchor?: SubtitleOpenAnchor): Promise<void>
     /** 主窗口：歌词窗**此刻**开着没有（接线可能比窗口晚到，能问就别只等推送） */
     isOpen(): Promise<boolean>
     /**

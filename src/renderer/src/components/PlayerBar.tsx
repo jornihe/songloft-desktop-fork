@@ -3,6 +3,7 @@ import { Icon, RadioCover } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { PlayerProgress } from './PlayerProgress'
 import { QueuePanel } from './QueuePanel'
+import { DlnaDialog } from './DlnaDialog'
 import { Tooltip } from './ui/Tooltip'
 import { Slider } from './ui/Slider'
 import { formatDuration, sec } from '@/lib/format'
@@ -35,7 +36,8 @@ export function PlayerBar({
   onPlayIdx,
   onRemoveIdx,
   onSubtitle,
-  subtitleOn
+  subtitleOn,
+  castPanelVisible = true
 }: {
   mode: number
   onMode: () => void
@@ -54,6 +56,7 @@ export function PlayerBar({
   onRemoveIdx: (i: number) => void
   onSubtitle?: () => void
   subtitleOn?: boolean
+  castPanelVisible?: boolean
 }) {
   // 队列浮层：播放条贴窗口底，浮层向上展开；点播放条以外收起，Esc 同效
   const [queueOpen, setQueueOpen] = useState(false)
@@ -103,7 +106,9 @@ export function PlayerBar({
   const dlnaVolume = useDlna((s) => s.status?.volume ?? -1)
   const dlnaMuted = useDlna((s) => s.mutedOnDevice)
   const toggleDeviceMute = useDlna((s) => s.toggleDeviceMute)
+  const dlnaDialogOpen = useDlna((s) => s.dialogOpen)
   const openDlnaDialog = useDlna((s) => s.openDialog)
+  const closeDlnaDialog = useDlna((s) => s.closeDialog)
   const volumeOnDevice = dlnaCasting && dlnaVolume >= 0
   const muteIcon = volumeOnDevice
     ? // 设备上：是否静音由我们这边记着（小爱会把 0 收成 1，回读值判不出静音）
@@ -216,6 +221,7 @@ export function PlayerBar({
           </Tooltip>
           <Tooltip content="播放/暂停">
             <button
+              data-playback-toggle
               className="play-main [&_.icon]:fill-white [&_.icon]:h-4 [&_.icon]:stroke-none [&_.icon]:w-4 bg-accent text-white grid flex-none h-7.5 hover:bg-accent-strong place-items-center rounded-full w-7.5"
               onClick={onToggle}
             >
@@ -227,24 +233,34 @@ export function PlayerBar({
               <Icon name="i-next" />
             </button>
           </Tooltip>
-          <Tooltip
-            content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
-          >
-            <button
-              /* 激活色挂 .on 变体（同迷你条 MBTN_CORE 口径）：裸 text-accent 与
-                 ICON_BTN 的 text-ink-2 同特异性，谁生效看编译顺序 —— 不可靠 */
-              className={`icon-btn dlna ${ICON_BTN} [&.on]:text-accent${dlnaCasting ? ' on' : ''}`}
-              onClick={openDlnaDialog}
-            >
-              <Icon name="i-cast" />
-            </button>
-          </Tooltip>
         </div>
         <div className="ctrl-right items-end flex flex-col gap-[3px]">
           <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-ui whitespace-nowrap">
             <b>{formatDuration(position)}</b> / {formatDuration(duration)}
           </div>
           <div className="ctrl-right-actions items-center flex gap-1">
+            <Tooltip
+              content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
+            >
+              <button
+                /* 激活色挂 .on 变体（同迷你条 MBTN_CORE 口径）：裸 text-accent 与
+                   ICON_BTN 的 text-ink-2 同特异性，谁生效看编译顺序 —— 不可靠 */
+                className={`icon-btn dlna ${ICON_BTN} [&.on]:text-accent${dlnaCasting ? ' on' : ''}`}
+                type="button"
+                data-cast-toggle
+                aria-label="投送到音箱"
+                aria-expanded={dlnaDialogOpen}
+                onClick={() => {
+                  if (dlnaDialogOpen) closeDlnaDialog()
+                  else {
+                    setQueueOpen(false)
+                    openDlnaDialog()
+                  }
+                }}
+              >
+                <Icon name="i-cast" />
+              </button>
+            </Tooltip>
             <Tooltip content="桌面歌词">
               <button
                 className={`icon-btn cc-on ${ICON_BTN}${subtitleOn ? ' on text-accent' : ''}`}
@@ -298,7 +314,12 @@ export function PlayerBar({
 
       {/* 播放队列浮层：播放条贴窗口底，向上展开（标题栏在上，与迷你队列的底部标题栏不同）；
           挂在 playbar 内——点外收起的判定以整条播放条为界，点播放条其他按钮不打断 */}
-      {queueOpen ? (
+      {dlnaDialogOpen && castPanelVisible ? (
+        <div className="pb-queue-pop absolute bottom-[calc(100%+6px)] right-2.5 z-30">
+          <DlnaDialog />
+        </div>
+      ) : null}
+      {queueOpen && !dlnaDialogOpen ? (
         <div className="pb-queue-pop absolute bottom-[calc(100%+6px)] right-2.5 z-30">
           <QueuePanel
             headTop

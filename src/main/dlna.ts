@@ -42,7 +42,6 @@ import {
 } from '@shared/dlna'
 
 /** 设备列表缓存：一轮发现要等 3 秒，别每开一次对话框就重搜一遍 */
-const DISCOVERY_TTL_MS = 60_000
 /**
  * 状态轮询间隔（**上一轮回来之后再等这么久**，不是固定节拍）。
  *
@@ -196,7 +195,7 @@ async function soapAction(
 
 export class DlnaController {
   private devices: DlnaDevice[] = []
-  private discoveredAt = 0
+  private hasDiscovered = false
   private session: Session | null = null
   private pollTimer: NodeJS.Timeout | null = null
   private pollCount = 0
@@ -238,10 +237,8 @@ export class DlnaController {
   }
 
   private async discoverNetwork(force: boolean): Promise<DlnaDevice[]> {
-    if (!force && this.devices.length > 0 && Date.now() - this.discoveredAt < DISCOVERY_TTL_MS) {
-      return this.devices
-    }
     if (this.discovering) return this.discovering
+    if (!force && this.hasDiscovered) return this.devices
 
     this.discovering = this.runDiscovery().finally(() => {
       this.discovering = null
@@ -266,7 +263,7 @@ export class DlnaController {
       if (device) devices.push(device)
     }
     this.devices = devices
-    this.discoveredAt = Date.now()
+    this.hasDiscovered = true
     return devices
   }
 

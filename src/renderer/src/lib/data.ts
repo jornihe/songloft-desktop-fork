@@ -62,6 +62,7 @@ export const navItems = [
   { id: 'home', label: '首页', icon: 'i-home' },
   { id: 'library', label: '曲库', icon: 'i-library' },
   { id: 'playlists', label: '歌单', icon: 'i-list-music' },
+  { id: 'radio', label: '电台', icon: 'i-radio' },
   { id: 'liked', label: '我的收藏', icon: 'i-heart' },
   { id: 'recent', label: '最近播放', icon: 'i-clock' }
 ] as const

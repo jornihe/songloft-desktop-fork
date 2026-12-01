@@ -3,11 +3,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
 import type { SubtitleLyricState } from '@shared/ipc'
 import { findCurrentLine } from '@shared/lyric'
+import { isLocalFileSong } from '@shared/local-file'
 import type { PlayMode, Song as ServerSong } from '@shared/types'
 
 import { getGithubProxy, getHttpProxy, getRandomSongs } from './api/endpoints'
 import { BigScreen } from './components/BigScreen'
 import { DlnaDialog } from './components/DlnaDialog'
+import { ConfirmDialogHost } from './components/ConfirmDialog'
 import { ExtendedMode } from './components/ExtendedMode'
 import { HomePane } from './components/HomePane'
 import { LoginPage } from './components/LoginPage'
@@ -42,7 +44,7 @@ import { installMediaCommands } from './state/media-commands'
 import { songInfoOf, useSongInfo } from './state/song-info'
 import { requireClient, useAuth } from './state/useAuth'
 import { installClientUpdateProgress, useClientUpdate } from './state/useClientUpdate'
-import { restoreLocalQueue } from './state/useLocalFiles'
+import { restoreLocalQueue, setLocalFileFavorite } from './state/useLocalFiles'
 import { usePlaylistCreate } from './state/usePlaylistCreate'
 import {
   flushSessionState,
@@ -169,6 +171,14 @@ async function checkUpdatesInBackground(): Promise<void> {
  * ★ 与原型的唯一结构差异：原型每个屏自绘一张 `.win` 卡片（设计稿画布上摆着多张），
  *   真实应用外面已经有一张 `.win`，所以这里直接铺满窗口。
  */
+function setDesktopLyricsOpen(open: boolean): void {
+  const all = Array.from(document.querySelectorAll<HTMLElement>('[data-playback-toggle]'))
+  const button = all.reverse().find((element) => element.getClientRects().length > 0)
+  const rect = open ? button?.getBoundingClientRect() : undefined
+  const anchor = rect ? { centerX: rect.left + rect.width / 2, bottomY: rect.bottom } : undefined
+  void window.songloft.subtitle.setOpen(open, anchor)
+}
+
 export function App() {
   /*
    * 扩展资源缓存的失效上报：主窗口是会话与插件列表的唯一主人（迷你窗没有列表），
@@ -319,10 +329,25 @@ export function App() {
   useEffect(() => {
     if (authed) void usePlaylists.getState().loadFavorites()
   }, [authed])
-  const liked = curSong ? favoriteIds.has(curSong.id) : false
+  const favoriteLocalPaths = useSettings((s) => s.settings.favoriteLocalPaths)
+  const localSongPath = curSong && isLocalFileSong(curSong) ? curSong.file_path : null
+  const canLike = authed || !!localSongPath
+  const liked = localSongPath
+    ? favoriteLocalPaths.includes(localSongPath)
+    : !!curSong && favoriteIds.has(curSong.id)
+  const toggleSongFavorite = (song: ServerSong) => {
+    if (isLocalFileSong(song) && song.file_path) {
+      const path = song.file_path
+      void setLocalFileFavorite(
+        path,
+        !useSettings.getState().settings.favoriteLocalPaths.includes(path)
+      ).catch(() => pushToast('未能保存本地收藏', 'error'))
+    } else if (useAuth.getState().client) {
+      void usePlaylists.getState().toggleFavorite(song)
+    }
+  }
   const onLike = () => {
-    if (!curSong) return
-    void usePlaylists.getState().setFavorite(curSong.id, !favoriteIds.has(curSong.id))
+    if (curSong) toggleSongFavorite(curSong)
   }
 
   // 首页「随机播放」：/songs/random 拉 200 首直接起播
@@ -453,7 +478,7 @@ export function App() {
       installMediaSessionHandlers(),
       installNowPlayingSync(),
       installMediaCommands({
-        toggleLyrics: () => void window.songloft.subtitle.setOpen(!subtitleWinOpenRef.current)
+        toggleLyrics: () => setDesktopLyricsOpen(!subtitleWinOpenRef.current)
       })
     ]
     return () => disposers.forEach((dispose) => dispose())
@@ -496,9 +521,9 @@ export function App() {
     },
     favorite: () => {
       const song = usePlayer.getState().currentSong()
-      if (song) void usePlaylists.getState().toggleFavorite(song)
+      if (song) toggleSongFavorite(song)
     },
-    'toggle-lyrics': () => void window.songloft.subtitle.setOpen(!subtitleWinOpenRef.current)
+    'toggle-lyrics': () => setDesktopLyricsOpen(!subtitleWinOpenRef.current)
   })
 
   /*
@@ -854,7 +879,7 @@ export function App() {
                       <HomePane
                         active={surface === 'native' && slot === 'home'}
                         onRandom={playRandom}
-                        onNavigate={(next) => navigate(routeOfNav(next))}
+                        onNavigate={navigate}
                         onOpenPlaylist={openPlaylist}
                       />
                     </div>
@@ -930,12 +955,13 @@ export function App() {
                   ) : null}
                 </div>
                 <PlayerBar
+                  castPanelVisible={!fullPlayer && surface === 'native'}
                   mode={mode}
                   onMode={onMode}
                   playing={playing}
                   onToggle={onToggle}
-                  liked={authed ? liked : undefined}
-                  onLike={authed ? onLike : undefined}
+                  liked={canLike ? liked : undefined}
+                  onLike={canLike ? onLike : undefined}
                   onGotoBig={() => {
                     // 没有歌时大屏没有内容可亮（curTrack 只是 EMPTY_TRACK 占位），入口不响应
                     if (curSong) setFullPlayer(true)
@@ -948,7 +974,7 @@ export function App() {
                   onPlayIdx={onPlayIdx}
                   onRemoveIdx={onRemoveIdx}
                   subtitleOn={subtitleWinOpen}
-                  onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
+                  onSubtitle={() => setDesktopLyricsOpen(!subtitleWinOpen)}
                 />
               </div>
 
@@ -982,8 +1008,8 @@ export function App() {
                 onToggle={onToggle}
                 onPrev={onPrev}
                 onNext={onNext}
-                liked={authed ? liked : undefined}
-                onLike={authed ? onLike : undefined}
+                liked={canLike ? liked : undefined}
+                onLike={canLike ? onLike : undefined}
                 mode={mode}
                 onMode={onMode}
                 onBack={() => setFullPlayer(false)}
@@ -992,18 +1018,10 @@ export function App() {
                 onPlayIdx={onPlayIdx}
                 onRemoveIdx={onRemoveIdx}
                 subtitleOn={subtitleWinOpen}
-                onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
+                onSubtitle={() => setDesktopLyricsOpen(!subtitleWinOpen)}
               />
             </div>
           ) : null}
-
-          {/*
-            投送设备选择（控制栏 / 大屏那颗投送钮点出来；自己 portal 到 .win）。
-            ★ 只在主形态挂载：.win 是 form-main 与 form-mini 的共同父容器，portal
-              落在 form-main 的 display:none 作用范围**之外** —— 迷你形态下若不摘，
-              蒙版模态照常渲染，和 form-mini 里的内联面板叠出两个 DLNA。
-          */}
-          {windowForm === 'main' ? <DlnaDialog /> : null}
         </div>
 
         {/*
@@ -1031,9 +1049,9 @@ export function App() {
                 onRestore={restoreMainWindow}
                 onQueue={toggleMiniQueue}
                 subtitleOn={subtitleWinOpen}
-                onSubtitle={() => void window.songloft.subtitle.setOpen(!subtitleWinOpen)}
-                liked={authed ? liked : undefined}
-                onLike={authed ? onLike : undefined}
+                onSubtitle={() => setDesktopLyricsOpen(!subtitleWinOpen)}
+                liked={canLike ? liked : undefined}
+                onLike={canLike ? onLike : undefined}
                 onCast={() => {
                   /*
                    * 迷你形态投送钮 = 开关（用户定稿）：开着就关（第二次按取消）；
@@ -1061,14 +1079,14 @@ export function App() {
                  * DLNA 框在迷你形态：内联面板（用户定稿）——像队列浮层一样排在迷你条
                  * 正下方，无蒙版无投影。它自身就是舞台内容，RO 量到舞台变高后经
                  * setMiniFormLayout 把窗口撑过来装下它，关框窗口自动缩回条块高度
-                 * （与队列开合同一条链）。主形态仍是蒙版居中模态（form-main 里的
-                 * <DlnaDialog />，两个实例共享同一份 dlna store）。
+                 * （与队列开合同一条链）。主形态的面板则靠在播放条上方。
                  */
                 <DlnaDialog inline />
               ) : null}
             </div>
           </div>
         </div>
+        {windowForm !== 'mini' ? <ConfirmDialogHost /> : null}
       </div>
 
       {/* Toast 宿主（顶部居中、标题栏下方）：迷你形态不挂 —— 迷你条整窗 320px 宽，toast 会盖满它 */}

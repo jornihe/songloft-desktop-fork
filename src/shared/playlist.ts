@@ -35,12 +35,40 @@ export function sortPinnedFirst(playlists: Playlist[]): Playlist[] {
  * 「要不要显示隐藏的那批」是另一件事，这里不管 hidden —— 由调用方自己定（歌单页的
  * 「显示隐藏」开关）。
  */
-export function isUserPlaylist(playlist: Pick<Playlist, 'type' | 'labels'>): boolean {
+type PlaylistIdentity = Pick<Playlist, 'type' | 'labels'> &
+  Partial<Pick<Playlist, 'name' | 'description'>>
+
+export function isUserPlaylist(playlist: PlaylistIdentity): boolean {
   return (
     playlist.type === 'normal' &&
     !playlist.labels.includes('built_in') &&
-    !playlist.labels.includes('auto_created')
+    !playlist.labels.includes('auto_created') &&
+    !playlist.labels.includes('temporary_queue') &&
+    playlist.description !== '网易云音乐插件的音箱点播队列，每次点播更新。'
   )
+}
+
+export function playlistGroup(playlist: Playlist): 'daily' | 'favorite' | 'synced' | 'other' {
+  const description = playlist.description?.trim() ?? ''
+  if (playlist.labels.includes('local_daily') || description.startsWith('本地曲库每日推荐，')) {
+    return 'daily'
+  }
+  const neteaseSync = /^网易云音乐歌单 ID \d+$/u.test(description)
+  if (
+    playlist.labels.includes('favorite_playlist') ||
+    (neteaseSync && /^网易云 · .+喜欢的音乐$/u.test(playlist.name))
+  ) {
+    return 'favorite'
+  }
+  if (
+    neteaseSync ||
+    description.startsWith('按网易云账号个人日推的顺序') ||
+    description.startsWith('来自喜马拉雅 · ') ||
+    playlist.labels.some((label) => ['imported', 'synced'].includes(label))
+  ) {
+    return 'synced'
+  }
+  return 'other'
 }
 
 /**

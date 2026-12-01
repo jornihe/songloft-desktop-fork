@@ -14,6 +14,7 @@
 import { pluginDisplayName, type JSPlugin } from '@shared/plugin'
 
 import { confirmDialog } from '@/state/useConfirm'
+import { useAuth } from '@/state/useAuth'
 import { usePlugins } from '@/state/usePlugins'
 import { toast } from '@/state/useToasts'
 
@@ -48,20 +49,24 @@ export function togglePlugin(plugin: JSPlugin, next: boolean): void {
  * 走自绘确认框（见 state/useConfirm）：文案说的是**会发生什么**而不是「确定吗」——
  * 卸载会连插件的磁盘数据一起清掉，这一点必须讲明白。
  */
-export async function uninstallPlugin(plugin: JSPlugin): Promise<void> {
+export async function uninstallPlugin(plugin: JSPlugin): Promise<boolean> {
+  const client = useAuth.getState().client
+  if (!client) return false
   const name = pluginDisplayName(plugin)
   const ok = await confirmDialog({
     title: `卸载「${name}」`,
-    message: '插件在本机留下的数据会一并删除，之后要恢复只能重新安装。',
+    message: '扩展及其保存在服务器上的数据会一并删除，数据无法恢复。',
     confirmLabel: '卸载',
     danger: true
   })
-  if (!ok) return
-  await usePlugins
-    .getState()
-    .remove(plugin.id)
-    .then(
-      () => toast(`已卸载「${name}」`, 'success'),
-      (reason: unknown) => toast('卸载失败', 'error', reasonText(reason))
-    )
+  if (!ok || useAuth.getState().client !== client) return false
+  if (!usePlugins.getState().plugins.some((item) => item.id === plugin.id)) return false
+  try {
+    await usePlugins.getState().remove(plugin.id)
+    toast(`已卸载「${name}」`, 'success')
+    return true
+  } catch (reason: unknown) {
+    toast('卸载失败', 'error', reasonText(reason))
+    return false
+  }
 }

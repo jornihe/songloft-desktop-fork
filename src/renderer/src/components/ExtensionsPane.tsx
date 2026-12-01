@@ -5,7 +5,7 @@ import { useOrderedPlugins, usePlugins } from '@/state/usePlugins'
 import { toast } from '@/state/useToasts'
 import type { InstalledExt } from '@/lib/extensions'
 import { pluginToInstalledExt } from '@/lib/plugin-view'
-import { togglePlugin } from '@/lib/plugin-actions'
+import { togglePlugin, uninstallPlugin } from '@/lib/plugin-actions'
 import {
   checkPluginUpdate,
   cleanupPluginStorage,
@@ -144,15 +144,7 @@ export function ExtensionsPane({
   const onUninstall = (id: string) => {
     const p = pluginById(id)
     if (!p) return
-    // 确认已在 ExtensionsManage 里问过，这里直接执行（plugin-actions.uninstallPlugin
-    // 自带一次确认，不能再用，否则用户被问两遍）
-    void usePlugins
-      .getState()
-      .remove(p.id)
-      .then(
-        () => toast(`已卸载「${p.name}」`, 'success'),
-        (e: unknown) => toast('卸载失败', 'error', e instanceof Error ? e.message : undefined)
-      )
+    void uninstallPlugin(p)
   }
   const onUpload = (file: File) => {
     const api = useAuth.getState().client

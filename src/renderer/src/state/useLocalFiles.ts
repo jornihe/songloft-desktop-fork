@@ -35,6 +35,21 @@ import { useUi } from './useUi'
  */
 export const LOCAL_CONTEXT = { type: '本地文件', key: 'local' }
 
+let favoriteWrites = Promise.resolve()
+
+export function setLocalFileFavorite(path: string, favorite: boolean): Promise<void> {
+  const change = favoriteWrites.then(async () => {
+    const prefs = useSettings.getState()
+    const paths = new Set(prefs.settings.favoriteLocalPaths)
+    if (favorite === paths.has(path)) return
+    if (favorite) paths.add(path)
+    else paths.delete(path)
+    await prefs.patch({ favoriteLocalPaths: [...paths] })
+  })
+  favoriteWrites = change.catch(() => {})
+  return change
+}
+
 interface LocalFilesState {
   /** 这次会话里打开过的本地文件（按打开顺序，已去重） */
   songs: Song[]

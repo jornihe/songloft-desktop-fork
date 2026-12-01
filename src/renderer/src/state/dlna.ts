@@ -33,6 +33,7 @@ interface DlnaState {
   /** 设备选择对话框是否打开 */
   dialogOpen: boolean
   devices: DlnaDevice[]
+  hasSearched: boolean
   /** 正在发现（一轮 SSDP 大约 3 秒） */
   discovering: boolean
   /** 正在把当前歌推给设备 */
@@ -278,6 +279,7 @@ export const useDlna = create<
 >((set, get) => ({
   dialogOpen: false,
   devices: [],
+  hasSearched: false,
   discovering: false,
   busy: false,
   error: null,
@@ -290,13 +292,14 @@ export const useDlna = create<
 
   openDialog: () => {
     set({ dialogOpen: true, error: null })
-    void get().loadDevices(false)
+    if (!get().hasSearched) void get().loadDevices()
   },
 
   closeDialog: () => set({ dialogOpen: false }),
 
   loadDevices: async (refresh = false) => {
-    set({ discovering: true, error: null })
+    if (get().discovering) return
+    set({ discovering: true, hasSearched: true, error: null })
     try {
       const client = useAuth.getState().client
       const config = await client

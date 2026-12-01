@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ApiError, type ApiClient } from '@/api/client'
-import { getFacets } from '@/api/endpoints'
+import { getFacets, getSongs } from '@/api/endpoints'
 import { InfiniteFoot, useInfiniteRemote } from '@/lib/infinite'
 import type { Song, SongFacet, SongQuery } from '@shared/types'
 import { CoverImg } from './ui/CoverImg'
@@ -28,9 +28,14 @@ export function libraryFacetLabel(field: LibraryFacet, value: string): string {
   return field === 'decade' ? `${value} 年代` : value
 }
 
+function isSingleRelease(title: string): boolean {
+  return /(?:[-–—]\s*(?:single|单曲)|[[(（]\s*(?:single|单曲)\s*[\])）])\s*$/iu.test(title)
+}
+
 type Props = {
   client: ApiClient | null
   field: LibraryFacet
+  artist?: string
   localSongs: Song[]
   songType: SongQuery['type']
   excludeLabels?: string
@@ -42,6 +47,7 @@ type Props = {
 export function LibraryFacetIndex({
   client,
   field,
+  artist,
   localSongs,
   songType,
   excludeLabels,
@@ -50,6 +56,16 @@ export function LibraryFacetIndex({
   onEntry
 }: Props) {
   const [keyword, setKeyword] = useState('')
+  const [artistAlbums, setArtistAlbums] = useState<{
+    songs: Song[]
+    loading: boolean
+    error: boolean
+  }>({
+    songs: [],
+    loading: false,
+    error: false
+  })
+  const [retry, setRetry] = useState(0)
   const filter = keyword.trim()
   const fieldName = LIBRARY_CATEGORIES.find((category) => category.id === field)!.label
   const remote = useInfiniteRemote<SongFacet>({
@@ -63,7 +79,7 @@ export function LibraryFacetIndex({
       revision
     ]),
     fetch: async (offset, limit) => {
-      if (!client) return { items: [], total: 0 }
+      if (!client || artist) return { items: [], total: 0 }
       try {
         const res = await getFacets(client, field, {
           offset,
@@ -87,11 +103,41 @@ export function LibraryFacetIndex({
       }
     }
   })
+  useEffect(() => {
+    if (!client || !artist) return
+    let alive = true
+    setArtistAlbums({ songs: [], loading: true, error: false })
+    const load = async () => {
+      const songs: Song[] = []
+      while (alive) {
+        const page = await getSongs(client, {
+          artist,
+          type: songType,
+          exclude_playlist_labels: excludeLabels,
+          offset: songs.length,
+          limit: 200
+        })
+        if (!alive) return
+        songs.push(...(page.songs ?? []))
+        if (!page.songs?.length || songs.length >= page.total) break
+      }
+      if (alive) setArtistAlbums({ songs, loading: false, error: false })
+    }
+    void load().catch(() => {
+      if (alive) setArtistAlbums({ songs: [], loading: false, error: true })
+    })
+    return () => {
+      alive = false
+    }
+  }, [artist, client, songType, excludeLabels, revision, retry])
+
   const local = useMemo(() => {
     const groups = new Map<string, SongFacet>()
-    for (const song of localSongs) {
+    const normalized = filter.toLocaleLowerCase()
+    const catalogSongs = artist ? [...artistAlbums.songs, ...localSongs] : localSongs
+    for (const song of catalogSongs) {
       const value = localFacetValue(song, field)
-      if (!value || !value.toLocaleLowerCase().includes(filter.toLocaleLowerCase())) continue
+      if (!value || !value.toLocaleLowerCase().includes(normalized)) continue
       const existing = groups.get(value)
       const cover = song.cover_url || song.source_cover_url || ''
       groups.set(value, {
@@ -103,9 +149,36 @@ export function LibraryFacetIndex({
     return [...groups.values()].sort((a, b) =>
       field === 'decade' ? Number(b.value) - Number(a.value) : a.value.localeCompare(b.value, 'zh')
     )
-  }, [localSongs, field, filter])
-  const entries = client ? remote.items : local
+  }, [artist, artistAlbums.songs, localSongs, field, filter])
+  const useRemote = Boolean(client && !artist)
+  const entries = useMemo(() => {
+    if (!useRemote) return local
+    if (!local.length) return remote.items
+    const groups = new Map(remote.items.map((entry) => [entry.value, entry]))
+    for (const entry of local) {
+      const existing = groups.get(entry.value)
+      groups.set(
+        entry.value,
+        existing
+          ? {
+              ...existing,
+              count: existing.count + entry.count,
+              cover_url: existing.cover_url || entry.cover_url
+            }
+          : entry
+      )
+    }
+    return [...groups.values()]
+  }, [local, remote.items, useRemote])
+  const loading = artist ? artistAlbums.loading : remote.loading
+  const error = artist ? artistAlbums.error : remote.error
   const grid = view === 'grid'
+  const groups = artist
+    ? [
+        { title: '专辑', entries: entries.filter((entry) => !isSingleRelease(entry.value)) },
+        { title: '单曲', entries: entries.filter((entry) => isSingleRelease(entry.value)) }
+      ]
+    : [{ title: '', entries }]
 
   return (
     <section className="flex flex-col gap-3" aria-label={fieldName}>
@@ -117,39 +190,53 @@ export function LibraryFacetIndex({
         value={keyword}
         onChange={(event) => setKeyword(event.target.value)}
       />
-      <div
-        className={
-          grid
-            ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-3'
-            : 'flex flex-col gap-0.5'
-        }
-      >
-        {entries.map((entry) => (
-          <button
-            key={entry.value}
-            type="button"
-            data-dentry={entry.value}
-            className={`text-ink hover:bg-surface-2 flex min-w-0 rounded-md p-1.5 text-left ${grid ? 'flex-col gap-2' : 'items-center gap-3'}`}
-            onClick={() => onEntry(entry.value)}
-          >
-            <span
-              className={`relative grid shrink-0 place-items-center overflow-hidden rounded-md bg-surface-2 text-ink-3 ${grid ? 'aspect-square w-full' : 'h-9 w-9'}`}
+      {groups
+        .filter((group) => group.entries.length)
+        .map((group) => (
+          <div key={group.title} aria-label={group.title || undefined}>
+            {group.title ? (
+              <h3 className="text-ink mb-2 text-ui font-semibold">{group.title}</h3>
+            ) : null}
+            <div
+              className={
+                grid
+                  ? 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-3'
+                  : 'flex flex-col gap-0.5'
+              }
             >
-              <Icon name={field === 'album' ? 'i-disc' : 'i-library'} className="h-4 w-4" />
-              {entry.cover_url ? <CoverImg raw={entry.cover_url} width={grid ? 320 : 96} /> : null}
-            </span>
-            <span
-              className={`flex min-w-0 flex-1 gap-2 ${grid ? 'flex-col gap-0.5' : 'items-center justify-between'}`}
-            >
-              <span className="truncate text-ui" title={libraryFacetLabel(field, entry.value)}>
-                {libraryFacetLabel(field, entry.value)}
-              </span>
-              <span className="text-ink-3 shrink-0 text-label">{entry.count} 首</span>
-            </span>
-          </button>
+              {group.entries.map((entry) => (
+                <button
+                  key={entry.value}
+                  type="button"
+                  data-dentry={entry.value}
+                  className={`text-ink hover:bg-surface-2 flex min-w-0 rounded-md p-1.5 text-left ${grid ? 'flex-col gap-2' : 'items-center gap-3'}`}
+                  onClick={() => onEntry(entry.value)}
+                >
+                  <span
+                    className={`relative grid shrink-0 place-items-center overflow-hidden rounded-md bg-surface-2 text-ink-3 ${grid ? 'aspect-square w-full' : 'h-9 w-9'}`}
+                  >
+                    <Icon name={field === 'album' ? 'i-disc' : 'i-library'} className="h-4 w-4" />
+                    {entry.cover_url ? (
+                      <CoverImg raw={entry.cover_url} width={grid ? 320 : 96} />
+                    ) : null}
+                  </span>
+                  <span
+                    className={`flex min-w-0 flex-1 gap-2 ${grid ? 'flex-col gap-0.5' : 'items-center justify-between'}`}
+                  >
+                    <span
+                      className="truncate text-ui"
+                      title={libraryFacetLabel(field, entry.value)}
+                    >
+                      {libraryFacetLabel(field, entry.value)}
+                    </span>
+                    <span className="text-ink-3 shrink-0 text-label">{entry.count} 首</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
-      </div>
-      {!entries.length && !remote.loading && !remote.error ? (
+      {!entries.length && !loading && !error ? (
         <p className="text-ink-3 text-ui" role="status">
           {filter
             ? '没有匹配结果'
@@ -158,7 +245,17 @@ export function LibraryFacetIndex({
               : `暂无${fieldName}数据`}
         </p>
       ) : null}
-      {client && (entries.length || remote.loading || remote.error) ? (
+      {artist && artistAlbums.loading ? (
+        <p className="text-ink-3 text-ui" role="status">
+          正在读取专辑…
+        </p>
+      ) : null}
+      {artist && artistAlbums.error ? (
+        <button className="btn-soft self-start" onClick={() => setRetry((value) => value + 1)}>
+          重新加载专辑
+        </button>
+      ) : null}
+      {useRemote && (entries.length || remote.loading || remote.error) ? (
         <InfiniteFoot inf={remote} />
       ) : null}
     </section>

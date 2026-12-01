@@ -23,7 +23,7 @@ export default {
       run: OPEN_LIBRARY,
       expect: {
         pageTitle: exactly('曲库'),
-        libSrc: exactly('服务器全部'),
+        libSrc: exactly('全部'),
         libBrowse: exactly('全部'),
         viewButtons: exactly(3),
         rows: atLeast(20)
@@ -97,14 +97,20 @@ export default {
     },
     {
       id: 'radio',
-      title: '来源切「电台」（2 个台）',
-      run: "window.__t.click('.lib-src button', '电台')",
+      title: '从侧栏打开「电台」（2 个台）',
+      run: "window.__t.click('.nav-item', '电台')",
       expect: {
-        libSrc: exactly('电台'),
+        pane: exactly('radio'),
         stations: exactly(2),
         stationNames: containsAll('城市之声', '午夜爵士'),
-        pageTitle: exactly('曲库')
+        pageTitle: exactly('电台')
       }
+    },
+    {
+      id: 'radio-return',
+      title: '回到曲库，恢复之前的音乐来源',
+      run: "window.__t.click('.nav-item', '曲库')",
+      expect: { pageTitle: exactly('曲库') }
     },
     {
       id: 'local',
@@ -119,9 +125,9 @@ export default {
     {
       id: 'server-back',
       title: '来源切回「服务器」',
-      run: "window.__t.click('.lib-src button', '服务器全部')",
+      run: "window.__t.click('.lib-src button', '全部')",
       expect: {
-        libSrc: exactly('服务器全部'),
+        libSrc: exactly('全部'),
         rows: atLeast(20),
         viewButtons: exactly(3),
         folderRows: exactly(0)

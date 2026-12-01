@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
+import { useConfirm } from '@/state/useConfirm'
 import { createPortal } from 'react-dom'
 import { useWinHost } from './ui/win-host'
 import { Icon } from './ui/Icon'
@@ -69,10 +70,14 @@ export function ConfirmDialog({
         </div>
 
         <div className="flex flex-none justify-end gap-1.5">
-          <button className="ext-btn" onClick={onClose}>
+          <button className="ext-btn" autoFocus={danger} onClick={onClose}>
             {cancelLabel}
           </button>
-          <button className={`ext-btn${danger ? ' danger' : ''}`} autoFocus onClick={onConfirm}>
+          <button
+            className={`ext-btn${danger ? ' danger' : ''}`}
+            autoFocus={!danger}
+            onClick={onConfirm}
+          >
             {confirmLabel}
           </button>
         </div>
@@ -82,4 +87,21 @@ export function ConfirmDialog({
 
   // host 尚未解析时（首帧）就地渲染——useLayoutEffect 已在绘制前补上 portal
   return host ? createPortal(dialog, host) : dialog
+}
+
+export function ConfirmDialogHost() {
+  const options = useConfirm((state) => state.options)
+  const answer = useConfirm((state) => state.answer)
+  if (!options) return null
+  return (
+    <ConfirmDialog
+      title={options.title}
+      content={options.message}
+      confirmLabel={options.confirmLabel}
+      cancelLabel={options.cancelLabel}
+      danger={options.danger}
+      onConfirm={() => answer(true)}
+      onClose={() => answer(false)}
+    />
+  )
 }

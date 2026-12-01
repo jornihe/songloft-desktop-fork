@@ -355,7 +355,7 @@ export function MiniBar({
         <button className={M_BTN} onClick={() => onPrev?.()}>
           <Icon name="i-prev" />
         </button>
-        <button className={M_BTN_PLAY} onClick={togglePlay}>
+        <button data-playback-toggle className={M_BTN_PLAY} onClick={togglePlay}>
           <Icon name={playing ? 'i-pause' : 'i-play'} />
         </button>
         <button className={M_BTN} onClick={() => onNext?.()}>

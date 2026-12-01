@@ -36,8 +36,8 @@ export function slotOf(route: NativeRoute): SlotName {
       return 'home'
     case 'library':
     case 'folders':
-    case 'radio':
     case 'local':
+    case 'radio':
       return 'library'
     case 'favorites':
       return 'favorites'
@@ -60,9 +60,10 @@ export function navIdOf(route: NativeRoute): PaneId {
       return 'home'
     case 'library':
     case 'folders':
-    case 'radio':
     case 'local':
       return 'library'
+    case 'radio':
+      return 'radio'
     case 'favorites':
       return 'liked'
     case 'recent':
@@ -90,6 +91,8 @@ export function routeOfNav(id: PaneId): NativeRoute {
       return { name: 'recent' }
     case 'playlists':
       return { name: 'playlists' }
+    case 'radio':
+      return { name: 'radio' }
     case 'search':
       return { name: 'search' }
     case 'settings':
@@ -144,7 +147,7 @@ export function routeOfRestorable(pane: RestorablePane, authed: boolean): Native
 /**
  * 免登录时这些页面读不了任何数据（`requireClient()` 同步抛），必须让开。
  *
- * `recent` 与 `settings` 例外：前者有本机的一份记录、后者全是本地偏好。
+ * `recent`、`favorites` 和 `settings` 也支持本机数据。
  */
 const GUEST_BLOCKED: ReadonlySet<NativeRoute['name']> = new Set([
   'home',
@@ -153,7 +156,6 @@ const GUEST_BLOCKED: ReadonlySet<NativeRoute['name']> = new Set([
   'radio',
   'playlists',
   'playlist',
-  'favorites',
   'search'
 ])
 

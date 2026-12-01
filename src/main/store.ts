@@ -268,6 +268,13 @@ function alignAppearance(settings: AppSettings): void {
   settings.inkDark = settings.uiSettings.inkDark
 }
 
+function normalizeFavoritePaths(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return [
+    ...new Set(value.filter((path): path is string => typeof path === 'string' && !!path.trim()))
+  ]
+}
+
 export class ConfigStore {
   private readonly file: string
   private data: ConfigFile
@@ -333,6 +340,7 @@ export class ConfigStore {
           ? rawLocalQueue.filter((path) => path !== '').slice(0, SESSION_QUEUE_LIMIT)
           : []
       settings.lastLocalQueue = localQueue
+      settings.favoriteLocalPaths = normalizeFavoritePaths(persisted.favoriteLocalPaths)
       const lastLocalQueueIndex = persisted.lastLocalQueueIndex
       settings.lastLocalQueueIndex =
         typeof lastLocalQueueIndex === 'number' &&
@@ -408,6 +416,10 @@ export class ConfigStore {
       data.settings = {
         ...data.settings,
         ...patch,
+        favoriteLocalPaths:
+          patch.favoriteLocalPaths === undefined
+            ? data.settings.favoriteLocalPaths
+            : normalizeFavoritePaths(patch.favoriteLocalPaths),
         /*
          * uiSettings 是外观的权威，而 IPC 入参不受类型系统保护（它来自页面）：合并之后
          * 过一遍归一，缺项按现有值补、非法档位整键剔除 —— 与读盘那条路同一口径。
@@ -426,7 +438,7 @@ export class ConfigStore {
 
   resetSettings(): AppSettings {
     this.mutate((data) => {
-      data.settings = { ...DEFAULT_SETTINGS }
+      data.settings = { ...DEFAULT_SETTINGS, favoriteLocalPaths: data.settings.favoriteLocalPaths }
     })
     return this.getSettings()
   }

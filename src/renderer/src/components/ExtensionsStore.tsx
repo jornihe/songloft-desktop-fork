@@ -16,6 +16,7 @@ import {
 import { discoveryToStoreExt, registryToStoreExt } from '@/lib/plugin-view'
 import { DISCOVERY_FAILURE_TEXT, discoveryNote } from '@/lib/github-view'
 import { mergeStoreEntries } from '@/lib/store-merge'
+import { uninstallPlugin } from '@/lib/plugin-actions'
 import { GITHUB_DISCOVERY_NAME } from '@shared/ipc'
 import {
   discoveryInstallState,
@@ -110,11 +111,13 @@ function StoreCard({
   e,
   installing,
   onInstall,
+  onUninstall,
   onOpen
 }: {
   e: StoreExt
   installing: boolean
   onInstall: (e: StoreExt) => void
+  onUninstall?: () => void
   onOpen: (id: string) => void
 }) {
   const act = actionOf(e)
@@ -182,6 +185,16 @@ function StoreCard({
           >
             主页
           </a>
+        ) : null}
+        {onUninstall ? (
+          <button
+            type="button"
+            className="ext-btn danger"
+            aria-label={`卸载扩展：${e.name}`}
+            onClick={onUninstall}
+          >
+            卸载
+          </button>
         ) : null}
         {e.releaseUrl ? (
           <a
@@ -256,6 +269,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [installingId, setInstallingId] = useState<string | null>(null)
+  const [uninstalling, setUninstalling] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [srcModal, setSrcModal] = useState(false)
   const reqRef = useRef(0)
@@ -505,7 +519,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
 
   const doInstall = async (e: StoreExt) => {
     const api = useAuth.getState().client
-    if (!api || installingId) return
+    if (!api || installingId || uninstalling) return
     if (e.conflict) {
       const ok = await confirmDialog({
         title: `覆盖安装「${e.name}」`,
@@ -607,6 +621,23 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     }
   }
 
+  const installedEntry = (e: StoreExt) =>
+    e.installed && !e.conflict
+      ? installed.find((plugin) => plugin.entryPath === e.entryPath)
+      : undefined
+
+  const doUninstall = async (e: StoreExt) => {
+    const plugin = installedEntry(e)
+    if (!plugin || uninstalling || installingId) return
+    setDetailId(null)
+    setUninstalling(true)
+    try {
+      if (await uninstallPlugin(plugin)) await loadPage(1, false, true)
+    } finally {
+      setUninstalling(false)
+    }
+  }
+
   const reload = () => void loadPage(1, false, true)
   const card = (e: StoreExt) => (
     <StoreCard
@@ -614,6 +645,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       e={e}
       installing={installingId === e.id}
       onInstall={(item) => void doInstall(item)}
+      onUninstall={installedEntry(e) ? () => void doUninstall(e) : undefined}
       onOpen={setDetailId}
     />
   )
@@ -770,14 +802,25 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
           ext={toDetail(detail)}
           onClose={() => setDetailId(null)}
           actions={
-            <button
-              className={detailAction.cls}
-              disabled={installingId === detail.id || detailAction.kind === 'blocked'}
-              onClick={() => void doInstall(detail)}
-            >
-              <Icon name={detailAction.icon} />
-              {installingId === detail.id ? '安装中…' : detailAction.label}
-            </button>
+            <>
+              {installedEntry(detail) ? (
+                <button
+                  type="button"
+                  className="ext-btn danger"
+                  onClick={() => void doUninstall(detail)}
+                >
+                  <Icon name="i-trash" /> 卸载
+                </button>
+              ) : null}
+              <button
+                className={detailAction.cls}
+                disabled={installingId === detail.id || detailAction.kind === 'blocked'}
+                onClick={() => void doInstall(detail)}
+              >
+                <Icon name={detailAction.icon} />
+                {installingId === detail.id ? '安装中…' : detailAction.label}
+              </button>
+            </>
           }
         />
       ) : null}

@@ -17,6 +17,7 @@ import { PlayerProgress } from './PlayerProgress'
 import { LyricRow } from './LyricRow'
 import { VideoStage } from './VideoStage'
 import { QueuePanel, type QueueRow } from './QueuePanel'
+import { DlnaDialog } from './DlnaDialog'
 import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
 import { fetchCoverLuminance } from '@/lib/accent'
@@ -594,6 +595,7 @@ export function BigScreen({
   const dlnaDialogOpen = useDlna((s) => s.dialogOpen)
   const dlnaDeviceName = useDlna((s) => s.activeDevice?.name ?? '音箱')
   const openDlnaDialog = useDlna((s) => s.openDialog)
+  const closeDlnaDialog = useDlna((s) => s.closeDialog)
 
   /*
    * 背景：同一张封面糊成的大色块（旧 renderer `.fullplayer-bg` 的同款做法，见
@@ -1104,7 +1106,12 @@ export function BigScreen({
         </div>
         {/* 队列浮层：右侧贴控制栏展开，复用主播放条同款 QueuePanel。
             Esc / 点外 / 切歌都会收起；行点击直接切歌并关闭，避免继续遮歌词。 */}
-        {queueOpen && queue ? (
+        {dlnaDialogOpen ? (
+          <div className="bs-queue-pop absolute bottom-[68px] right-5 z-3">
+            <DlnaDialog />
+          </div>
+        ) : null}
+        {queueOpen && queue && !dlnaDialogOpen ? (
           <div className="bs-queue-pop absolute bottom-[68px] right-5 z-3">
             <QueuePanel
               headTop
@@ -1174,6 +1181,7 @@ export function BigScreen({
               </Tooltip>
               <Tooltip content="播放/暂停">
                 <button
+                  data-playback-toggle
                   className="play-main [&_.icon]:fill-white [&_.icon]:h-4.5 [&_.icon]:stroke-none [&_.icon]:w-4.5 bg-accent text-white grid flex-none h-8.5 hover:bg-accent-strong place-items-center rounded-full w-8.5 shadow-[0_8px_24px_rgba(124,92,255,.35)]"
                   onClick={onToggle}
                 >
@@ -1185,16 +1193,6 @@ export function BigScreen({
                   <Icon name="i-next" />
                 </button>
               </Tooltip>
-              <Tooltip content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA'}>
-                <button
-                  /* 激活色挂 .on 变体（同迷你条口径）：裸 text-accent 会被 ICON_BTN 的
-                     text-ink-2 按编译顺序压掉 —— 投送中颜色不动就是这个原因 */
-                  className={`${ICON_BTN} [&.on]:text-accent${dlnaCasting ? ' on' : ''}`}
-                  onClick={openDlnaDialog}
-                >
-                  <Icon name="i-cast" />
-                </button>
-              </Tooltip>
             </div>
             <div className="ctrl-right items-end flex flex-col gap-[3px]">
               {/* 时间行：已播 b 加粗 ink-2；总时长 2026-11-28 用户定稿从 ink-3 提到 ink-2 ——
@@ -1203,6 +1201,28 @@ export function BigScreen({
                 <b>{formatDuration(position)}</b> / {formatDuration(duration)}
               </div>
               <div className="ctrl-right-actions items-center flex gap-1">
+                <Tooltip
+                  content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA'}
+                >
+                  <button
+                    /* 激活色挂 .on 变体（同迷你条口径）：裸 text-accent 会被 ICON_BTN 的
+                       text-ink-2 按编译顺序压掉 —— 投送中颜色不动就是这个原因 */
+                    className={`${ICON_BTN} [&.on]:text-accent${dlnaCasting ? ' on' : ''}`}
+                    type="button"
+                    data-cast-toggle
+                    aria-label="投送到音箱"
+                    aria-expanded={dlnaDialogOpen}
+                    onClick={() => {
+                      if (dlnaDialogOpen) closeDlnaDialog()
+                      else {
+                        setQueueOpen(false)
+                        openDlnaDialog()
+                      }
+                    }}
+                  >
+                    <Icon name="i-cast" />
+                  </button>
+                </Tooltip>
                 <Tooltip content={subtitleOn ? '关闭桌面歌词' : '打开桌面歌词'}>
                   <button
                     className={`${ICON_BTN} cc-on [&.on]:text-accent${subtitleOn ? ' on' : ''}`}

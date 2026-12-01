@@ -264,7 +264,7 @@ const PLAYLISTS = [
 
 if (process.env.MOCK_LONG_PLAYLISTS === '1') {
   PLAYLISTS.push({ ...PLAYLISTS[3], id: 80, name: '扫描生成的专辑目录', labels: ['auto_created'] })
-  for (let i = 1; i <= 32; i++) {
+  for (let i = 1; i <= 96; i++) {
     PLAYLISTS.push({ ...PLAYLISTS[3], id: 100 + i, name: `普通歌单 ${String(i).padStart(2, '0')}` })
   }
 }
@@ -594,9 +594,18 @@ function handlePlugins(req, res, path) {
        */
       const allSources = body?.all_sources !== false
       const single = String(body?.registry_url ?? '')
-      const entries = allSources
+      const sourceEntries = allSources
         ? REGISTRY_ENTRIES
         : REGISTRY_ENTRIES.filter((entry) => entry.source_url === single)
+      const entries = sourceEntries.map((entry) => {
+        if (
+          !entry.installed ||
+          PLUGIN_WIRE.some((plugin) => plugin.entry_path === entry.entry_path)
+        ) {
+          return entry
+        }
+        return { ...entry, installed: false, installed_version: '', has_update: false }
+      })
       json(res, 200, {
         plugins: entries,
         total: entries.length,

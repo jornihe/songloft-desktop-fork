@@ -253,13 +253,16 @@ export function toggleSubtitlePin(): boolean {
 /**
  * 开一个歌词窗。
  *
- * ★ 位置默认落在**屏幕底部居中**：桌面歌词的惯例位置（卡拉 OK 那一套），也远离通常摆在
- *   右上角的迷你条 —— 两个浮窗同时开也不叠。渲染层报来真实尺寸后窗口只会向下长，
- *   摆在下半屏才不会顶出屏幕。（Wayland 下合成器会自己决定位置，setBounds 可能被忽略。）
+ * 默认以播放键为中心，贴在下方。用户拖动后的落点在本次运行中保留。
  * ★ show:false + ready 之后再显示：新渲染进程要把设置读回来才知道长什么样，
  *   先显示就会闪一下没样子的底 —— 与主窗口 / 迷你窗同一条理由。
  */
-export function openSubtitleWindow(): void {
+let lastDraggedPosition: { x: number; y: number } | undefined
+
+export function openSubtitleWindow(
+  playbackAnchor?: { x: number; y: number },
+  initialWidth = SUBTITLE_WIDTH
+): void {
   if (isSubtitleWindowOpen()) {
     // 已经开着：再点一次是「把它唤回来」（可能被压在别的窗口下面）
     showSubtitleWindow()
@@ -269,16 +272,28 @@ export function openSubtitleWindow(): void {
   // 新窗口从「顶边不动」起步（上一扇窗关掉时可能停在上翻形态，别把锚定模式带过来）
   anchorMode = 'top'
 
-  const { workArea } = screen.getPrimaryDisplay()
+  const placement = lastDraggedPosition ?? playbackAnchor
+  const { workArea } = placement
+    ? screen.getDisplayNearestPoint(placement)
+    : screen.getPrimaryDisplay()
   /*
    * 窗口矩形 = 可见面（迷你窗那圈透明边距是它自己版式的遗留，歌词窗不走那套）：
-   * 宽度就是 SUBTITLE_WIDTH，没有额外余量。★ 阴影不是交给系统的 —— 见下面
+   * 起始宽度采用保存的歌词宽度和界面缩放，没有额外余量。★ 阴影不是交给系统的 —— 见下面
    * hasShadow: false，Wayland 的 GTK 装饰阴影与扩展缩放边界是一个包，要关一起关。
    */
-  const width = SUBTITLE_WIDTH
+  const width = Math.min(initialWidth, workArea.width)
+  const center = playbackAnchor?.x ?? workArea.x + workArea.width / 2
+  const initialX = lastDraggedPosition?.x ?? center - width / 2
+  const bottom = workArea.y + workArea.height
+  const below = playbackAnchor ? playbackAnchor.y + MARGIN : bottom
+  const fallbackY =
+    playbackAnchor && playbackAnchor.y - INITIAL_HEIGHT - MARGIN >= workArea.y
+      ? playbackAnchor.y - INITIAL_HEIGHT - MARGIN
+      : bottom - INITIAL_HEIGHT - MARGIN
+  const initialY = lastDraggedPosition?.y ?? (below + INITIAL_HEIGHT <= bottom ? below : fallbackY)
   const win = new BrowserWindow({
-    x: workArea.x + Math.round((workArea.width - width) / 2),
-    y: workArea.y + workArea.height - INITIAL_HEIGHT - MARGIN,
+    x: Math.round(Math.max(workArea.x, Math.min(initialX, workArea.x + workArea.width - width))),
+    y: Math.round(Math.max(workArea.y, Math.min(initialY, bottom - INITIAL_HEIGHT))),
     width,
     height: INITIAL_HEIGHT,
     minWidth: width,
@@ -377,6 +392,8 @@ export function openSubtitleWindow(): void {
   win.on('move', () => {
     if (!rendererReady) return
     if (Date.now() < programmaticMovesUntil) return
+    const [x, y] = win.getPosition()
+    lastDraggedPosition = { x, y }
     setDragging(true)
     scheduleDragSettle(win)
   })
@@ -449,8 +466,12 @@ export function closeSubtitleWindow(): void {
 }
 
 /** 主窗口那颗按钮：开 / 关 */
-export function setSubtitleWindowOpen(open: boolean): void {
-  if (open) openSubtitleWindow()
+export function setSubtitleWindowOpen(
+  open: boolean,
+  anchor?: { x: number; y: number },
+  initialWidth?: number
+): void {
+  if (open) openSubtitleWindow(anchor, initialWidth)
   else closeSubtitleWindow()
 }
 

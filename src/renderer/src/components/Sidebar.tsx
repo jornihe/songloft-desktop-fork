@@ -43,19 +43,20 @@ export function Sidebar({
   return (
     <aside className="sidebar bg-surface-2 border-line border-r flex flex-none flex-col gap-0.5 overflow-hidden pb-2.5 pt-3 px-2.5 w-[150px]">
       {/* 免登录是纯本地播放器：首页/歌单/收藏都要服务器，只留曲库与最近播放 */}
-      {(authed ? navItems : navItems.filter((n) => n.id === 'library' || n.id === 'recent')).map(
-        (n) => (
-          <div
-            key={n.id}
-            className={`nav-item ${NAV}${active === n.id ? ' active' : ''}`}
-            data-pane={n.id}
-            onClick={() => onChange(n.id)}
-          >
-            <Icon name={n.icon} />
-            {n.label}
-          </div>
-        )
-      )}
+      {(authed
+        ? navItems
+        : navItems.filter((n) => n.id === 'library' || n.id === 'liked' || n.id === 'recent')
+      ).map((n) => (
+        <div
+          key={n.id}
+          className={`nav-item ${NAV}${active === n.id ? ' active' : ''}`}
+          data-pane={n.id}
+          onClick={() => onChange(n.id)}
+        >
+          <Icon name={n.icon} />
+          {n.label}
+        </div>
+      ))}
       {authed ? (
         <>
           <div className="side-sep bg-line flex-none h-[1px] mb-0 mt-2 mx-[9px]"></div>

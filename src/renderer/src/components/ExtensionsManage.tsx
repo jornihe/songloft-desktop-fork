@@ -48,14 +48,12 @@ export function ExtensionsManage({
   const pins = useExtensionPins()
   const [detailId, setDetailId] = useState<string | null>(null)
   const [confirmCleanup, setConfirmCleanup] = useState(false)
-  const [confirmUninstall, setConfirmUninstall] = useState<InstalledExt | null>(null)
   const detail = exts.find((entry) => entry.id === detailId) ?? null
   const enabledCount = exts.filter((entry) => entry.status !== 'disabled').length
   const pendingUpdates = exts.filter((entry) => entry.update).length
   const toggle = (id: string) =>
     onToggle(id, exts.find((entry) => entry.id === id)?.status === 'disabled')
   const togglePin = onTogglePin
-  const uninstall = setConfirmUninstall
   const checkUpdate = (id: string) => {
     if (exts.find((entry) => entry.id === id)?.update) onUpdate(id)
     else onCheckUpdate(id)
@@ -224,6 +222,14 @@ export function ExtensionsManage({
                     >
                       详情
                     </button>
+                    <button
+                      type="button"
+                      className="ext-btn danger"
+                      aria-label={'卸载扩展：' + entry.name}
+                      onClick={() => onUninstall(entry.id)}
+                    >
+                      卸载
+                    </button>
                   </div>
                   {canOpen.has(entry.id) || isPinned ? (
                     <Tooltip content={isPinned ? '取消固定' : '固定到工具栏'}>
@@ -269,7 +275,7 @@ export function ExtensionsManage({
                 className="ext-btn danger"
                 onClick={() => {
                   setDetailId(null)
-                  uninstall(detail)
+                  onUninstall(detail.id)
                 }}
               >
                 <Icon name="i-trash" />
@@ -277,19 +283,6 @@ export function ExtensionsManage({
               </button>
             </>
           }
-        />
-      ) : null}
-      {confirmUninstall ? (
-        <ConfirmDialog
-          title={`卸载「${confirmUninstall.name}」`}
-          content="它保存的数据将一并删除。卸载后无法恢复！"
-          confirmLabel="卸载"
-          danger
-          onConfirm={() => {
-            onUninstall(confirmUninstall.id)
-            setConfirmUninstall(null)
-          }}
-          onClose={() => setConfirmUninstall(null)}
         />
       ) : null}
       {confirmCleanup ? (

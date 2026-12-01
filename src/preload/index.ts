@@ -75,7 +75,8 @@ const bridge: SongloftBridge = {
     nudge: () => ipcRenderer.invoke(IPC.windowNudge) as Promise<void>
   },
   subtitle: {
-    setOpen: (open) => ipcRenderer.invoke(IPC.subtitleSetOpen, open) as Promise<void>,
+    setOpen: (open, anchor) =>
+      ipcRenderer.invoke(IPC.subtitleSetOpen, open, anchor) as Promise<void>,
     isOpen: () => ipcRenderer.invoke(IPC.subtitleIsOpen) as Promise<boolean>,
     layout: (layout: SubtitleLayout) =>
       ipcRenderer.invoke(IPC.subtitleLayout, layout) as Promise<SubtitleWindowBounds | null>,

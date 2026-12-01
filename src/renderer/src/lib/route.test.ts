@@ -24,10 +24,10 @@ describe('页面槽', () => {
 })
 
 describe('侧栏高亮', () => {
-  it('曲库四种内容都点亮「曲库」，收藏对应 liked', () => {
+  it('音乐曲库、独立电台与收藏分别点亮各自入口', () => {
     expect(navIdOf({ name: 'folders', path: '' })).toBe('library')
     expect(navIdOf({ name: 'local' })).toBe('library')
-    expect(navIdOf({ name: 'radio' })).toBe('library')
+    expect(navIdOf({ name: 'radio' })).toBe('radio')
     expect(navIdOf({ name: 'favorites' })).toBe('liked')
   })
 
@@ -60,6 +60,7 @@ describe('免登录守卫', () => {
     expect(guestFallback({ name: 'playlist', id: 1 }, false)).toEqual({ name: 'local' })
     expect(guestFallback({ name: 'local' }, false)).toBeNull()
     expect(guestFallback({ name: 'recent' }, false)).toBeNull()
+    expect(guestFallback({ name: 'favorites' }, false)).toBeNull()
     expect(guestFallback({ name: 'settings' }, false)).toBeNull()
   })
 

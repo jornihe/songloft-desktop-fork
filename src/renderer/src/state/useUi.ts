@@ -27,6 +27,12 @@ export type ExtensionRoute =
   /** 某个扩展那一页：框架不变，右侧内容面换成 webview */
   | { name: 'plugin'; entryPath: string }
 
+export type LibraryFocus =
+  | { view: 'artists' }
+  | { view: 'albums' }
+  | { view: 'artist'; artist: string; songs?: boolean }
+  | { view: 'album'; album: string; artist?: string }
+
 /**
  * 原生面（侧栏 + 内容区 + 播放条）的路由。
  *
@@ -37,7 +43,7 @@ export type ExtensionRoute =
  */
 export type NativeRoute =
   | { name: 'home' }
-  | { name: 'library' }
+  | { name: 'library'; focus?: LibraryFocus; source?: 'local' | 'remote' }
   | { name: 'folders'; path: string }
   | { name: 'radio' }
   | { name: 'local' }

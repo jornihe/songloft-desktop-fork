@@ -26,6 +26,7 @@ import {
   type RemoteMetaRequest,
   type ServerEntry,
   type SubtitleLayout,
+  type SubtitleOpenAnchor,
   type SubtitleLyricState,
   type SubtitleMenuRoom,
   type WindowForm,
@@ -49,6 +50,7 @@ import {
   announceLocalFiles,
   openLocalFilesDialog,
   pathsFromArgv,
+  isAnnouncedLocalFile,
   rememberLocalFiles,
   setLocalFilesNotifier,
   takePendingPaths
@@ -716,6 +718,12 @@ function registerIpcHandlers(): void {
   // 设置
   handle(IPC.settingsGet, () => store.getSettings())
   handle(IPC.settingsPatch, (event, patch: Partial<AppSettings>) => {
+    if (Array.isArray(patch.favoriteLocalPaths)) {
+      const previous = new Set(store.getSettings().favoriteLocalPaths)
+      patch.favoriteLocalPaths = patch.favoriteLocalPaths.filter(
+        (path) => isAnnouncedLocalFile(path) || previous.has(path)
+      )
+    }
     const next = store.patchSettings(patch)
     if (has(patch, 'allowInsecureTls')) {
       applyTlsPolicy(next.allowInsecureTls)
@@ -819,9 +827,22 @@ function registerIpcHandlers(): void {
    * 「开 / 关」只认主窗口：歌词窗是纯显示窗，连「再开一个」或「还原」的入口都没有，
    * 所以这一条比别的 IPC 收得更紧，只接受来自主窗口的请求。
    */
-  handle(IPC.subtitleSetOpen, (event, open: boolean) => {
-    if (senderWindow(event) !== mainWindow) return
-    setSubtitleWindowOpen(open)
+  handle(IPC.subtitleSetOpen, (event, open: boolean, anchor?: SubtitleOpenAnchor) => {
+    if (!mainWindow || senderWindow(event) !== mainWindow) return
+    const bounds = mainWindow.getContentBounds()
+    const zoom = mainWindow.webContents.getZoomFactor()
+    const centerX = anchor ? anchor.centerX * zoom : bounds.width / 2
+    const bottomY = anchor ? anchor.bottomY * zoom : bounds.height
+    const point = {
+      x: Math.round(bounds.x + Math.max(0, Math.min(bounds.width, centerX))),
+      y: Math.round(bounds.y + Math.max(0, Math.min(bounds.height, bottomY)))
+    }
+    const settings = store.getSettings()
+    setSubtitleWindowOpen(
+      open,
+      Number.isFinite(point.x + point.y) ? point : undefined,
+      Math.round(settings.subtitleWidth * settings.uiScale)
+    )
   })
   /* 「歌词窗此刻开着没有」：窗口是主进程开的，这个事实只有它知道（能问就别指望推）。 */
   handle(IPC.subtitleIsOpen, () => isSubtitleWindowOpen())
@@ -1046,9 +1067,11 @@ if (gotTheLock) {
      * 不会白占白名单）。
      */
     rememberLocalFiles(
-      [...settings.lastLocalQueue, ...settings.recentLocalPaths].filter(
-        (filePath) => isAbsolute(filePath) && isAudioFile(filePath) && existsSync(filePath)
-      )
+      [
+        ...settings.lastLocalQueue,
+        ...settings.recentLocalPaths,
+        ...settings.favoriteLocalPaths
+      ].filter((filePath) => isAbsolute(filePath) && isAudioFile(filePath) && existsSync(filePath))
     )
     applyCsp()
     // 本地文件的播放地址由它来读（必须在页面开始请求之前装好）

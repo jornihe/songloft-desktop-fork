@@ -1,53 +1,87 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-
-import type { Song as ServerSong, LibraryStats, SongFacet } from '@shared/types'
-import {
-  getFacets,
-  getLibraryStats,
-  getPlaylistSongs,
-  getRandomSongs,
-  getSongs
-} from '@/api/endpoints'
-import { gradOf } from '@/lib/grad-of'
-import { mapLimit } from '@/lib/concurrency'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { LibraryStats, Song } from '@shared/types'
+import { getLibraryStats, getSong, getSongs } from '@/api/endpoints'
 import { markFresh, useStaleReload } from '@/lib/stale'
-import { formatRelative } from '@/lib/format'
+import { resolveRecentSongs } from '@/lib/recent'
 import { useAuth } from '@/state/useAuth'
-import { usePlaylistCreate } from '@/state/usePlaylistCreate'
-import { usePlayer } from '@/state/usePlayer'
-import { FAVORITE_PLAYLIST_ID, usePlaylists, regularPlaylists } from '@/state/usePlaylists'
 import { useSettings } from '@/state/useSettings'
+import { FAVORITE_PLAYLIST_ID, regularPlaylists, usePlaylists } from '@/state/usePlaylists'
+import { usePlayer } from '@/state/usePlayer'
+import type { NativeRoute } from '@/state/useUi'
 import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 
-const SECTION_HEAD =
-  'sec-head flex-none [&_.link:hover]:text-accent [&_.link]:text-ink-3 [&_.link]:text-label [&_b]:text-ink [&_b]:text-ui [&_b]:font-semibold items-baseline flex justify-between mb-2'
-const SEG_BTN =
-  'sgb [&.on]:bg-surface [&.on]:text-ink [&.on]:font-semibold [&.on]:shadow-[0_1px_3px_rgba(40,35,80,.12)] [&:not(.on):hover]:text-accent cursor-pointer text-ink-3 text-micro px-2 py-[2.5px] rounded-menu transition-all'
+const PREVIEW_LIMIT = 4
+const coverOf = (song: Song) => song.cover_url || song.source_cover_url || undefined
 
-/** 歌单排序口径：记忆在 localStorage，跨会话沿用 */
-type PlSort = 'updated' | 'name' | 'count'
-const PL_SORT_KEY = 'home:pl-sort'
-const PL_SORTS: Array<{ id: PlSort; label: string }> = [
-  { id: 'updated', label: '最近更新' },
-  { id: 'name', label: '名称' },
-  { id: 'count', label: '首曲数' }
-]
-function readPlSort(): PlSort {
-  try {
-    const v = localStorage.getItem(PL_SORT_KEY)
-    if (v === 'name' || v === 'count') return v
-  } catch {
-    /* localStorage 不可用（禁存储等）：用默认口径 */
-  }
-  return 'updated'
+function OverviewSection({
+  title,
+  children,
+  more,
+  empty
+}: {
+  title: string
+  children: ReactNode[]
+  more: () => void
+  empty: string
+}) {
+  return (
+    <section aria-label={title} className="border-line min-w-0 rounded-lg border p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="text-ink text-ui font-semibold">{title}</h2>
+        <button
+          type="button"
+          className="text-ink-3 hover:text-accent text-label px-1.5 py-1"
+          onClick={more}
+        >
+          查看全部
+        </button>
+      </div>
+      {children.length ? (
+        <ul className="grid grid-cols-1 gap-0.5 min-[1450px]:grid-cols-2">{children}</ul>
+      ) : (
+        <p className="text-ink-3 px-1.5 py-3 text-label">{empty}</p>
+      )}
+    </section>
+  )
 }
 
-/** 累计收听时长：一小时以上给小时（一位小数），否则给分钟 */
-function listenDuration(seconds: number): string {
-  if (seconds >= 3600) return `${(seconds / 3600).toFixed(1)}h`
-  if (seconds >= 60) return `${Math.round(seconds / 60)} 分钟`
-  return '0 分钟'
+function OverviewItem({
+  name,
+  meta,
+  cover,
+  icon,
+  round,
+  onClick
+}: {
+  name: string
+  meta?: string
+  cover?: string
+  icon: string
+  round?: boolean
+  onClick: () => void
+}) {
+  return (
+    <li className="min-w-0">
+      <button
+        type="button"
+        className="hover:bg-surface-2 flex w-full min-w-0 items-center gap-2.5 rounded-md p-1.5 text-left"
+        onClick={onClick}
+        title={name}
+      >
+        <span
+          className={`bg-surface-2 text-ink-3 relative grid h-9 w-9 shrink-0 place-items-center overflow-hidden ${round ? 'rounded-full' : 'rounded-md'}`}
+        >
+          <Icon name={icon} className="h-4 w-4" />
+          {cover ? <CoverImg raw={cover} width={128} /> : null}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-ink truncate text-ui font-medium">{name}</span>
+          {meta ? <span className="text-ink-3 truncate text-label">{meta}</span> : null}
+        </span>
+      </button>
+    </li>
+  )
 }
 
 export function HomePane({
@@ -58,529 +92,205 @@ export function HomePane({
 }: {
   active?: boolean
   onRandom: () => void
-  /** 区头链接跳转（App 的 setPane；不传就只是摆设） */
-  onNavigate?: (pane: 'liked' | 'recent' | 'playlists' | 'library') => void
-  /** 歌单卡点击 → 打开歌单详情（App 的 openPlaylist） */
-  onOpenPlaylist?: (id: number) => void
+  onNavigate: (route: NativeRoute) => void
+  onOpenPlaylist: (id: number) => void
 }) {
-  const authStatus = useAuth((s) => s.status)
-  const openCreate = usePlaylistCreate((s) => s.openCreate)
-  const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
-  const recentIds = useSettings((s) => s.settings.recentSongIds)
-  const favoriteIds = usePlaylists((s) => s.favoriteIds)
-  const playlists = usePlaylists((s) => s.playlists)
+  const client = useAuth((state) => (state.status === 'authenticated' ? state.client : null))
+  const recentIds = useSettings((state) => state.settings.recentSongIds)
+  const localFavoriteCount = useSettings((state) => state.settings.favoriteLocalPaths.length)
+  const playlists = usePlaylists((state) => state.playlists)
+  const favoriteCount =
+    (playlists.find((playlist) => playlist.id === FAVORITE_PLAYLIST_ID)?.song_count ?? 0) +
+    localFavoriteCount
+  const [recent, setRecent] = useState<Song[]>([])
+  const [albums, setAlbums] = useState<Song[]>([])
+  const [stats, setStats] = useState<LibraryStats | null>(null)
+  const recentRequest = useRef(0)
+  const catalogRequest = useRef(0)
+  const recentKey = useMemo(() => recentIds.slice(0, 24).join(','), [recentIds])
 
-  // ── 最近播放（与 RecentPane 同源：本机偏好 recentSongIds → 反查详情）──
-  const idsKey = useMemo(() => recentIds.slice(0, 10).join(','), [recentIds])
-  const [recent, setRecent] = useState<ServerSong[]>([])
-  const recentReqRef = useRef(0)
-  const loadHomeRecent = useCallback(() => {
-    if (!client || !idsKey) {
+  const loadRecent = useCallback(() => {
+    const request = ++recentRequest.current
+    if (!client || !recentKey) {
       setRecent([])
       return
     }
-    const token = ++recentReqRef.current
-    const ids = idsKey.split(',')
-    mapLimit(ids, 8, (id) => client.request<ServerSong>(`/songs/${id}`).catch(() => null)).then(
-      (songs) => {
-        if (token !== recentReqRef.current) return
-        markFresh('home:recent')
-        setRecent(songs.filter((s): s is ServerSong => s !== null))
-      }
-    )
-  }, [client, idsKey])
-  useEffect(() => {
-    loadHomeRecent()
-  }, [loadHomeRecent])
-
-  // ── 最近加入（GET /songs?sort=added_at&order=desc，按专辑去重）──
-  const [recentAdded, setRecentAdded] = useState<ServerSong[]>([])
-  const addedReqRef = useRef(0)
-  const loadHomeAdded = useCallback(() => {
-    if (!client) {
-      setRecentAdded([])
-      return
-    }
-    const token = ++addedReqRef.current
-    getSongs(client, { sort: 'added_at', order: 'desc', limit: 50 }).then((res) => {
-      if (token !== addedReqRef.current) return
-      const seen = new Set<string>()
-      const albums: ServerSong[] = []
-      for (const s of res.songs) {
-        const key = s.album || s.title // 无专辑信息的歌用歌名自己占一张卡
-        if (seen.has(key)) continue
-        seen.add(key)
-        albums.push(s)
-        if (albums.length >= 6) break
-      }
-      markFresh('home:added')
-      setRecentAdded(albums)
+    void resolveRecentSongs(recentKey.split(','), (id) => getSong(client, id)).then(({ songs }) => {
+      if (request !== recentRequest.current) return
+      setRecent(songs)
+      markFresh('home:recent')
     })
-  }, [client])
-  useEffect(() => {
-    loadHomeAdded()
-  }, [loadHomeAdded])
+  }, [client, recentKey])
 
-  // ── 曲库统计（页头小字；宽屏档还铺成瓦片）──
-  const [stats, setStats] = useState<LibraryStats | null>(null)
-  const statsReqRef = useRef(0)
-  const loadHomeStats = useCallback(() => {
+  const loadCatalog = useCallback(() => {
+    const request = ++catalogRequest.current
     if (!client) {
       setStats(null)
+      setAlbums([])
       return
     }
-    const token = ++statsReqRef.current
-    getLibraryStats(client)
-      .then((res) => {
-        if (token !== statsReqRef.current) return
-        markFresh('home:stats')
-        setStats(res)
+    void getLibraryStats(client)
+      .then((data) => {
+        if (request === catalogRequest.current) setStats(data)
+      })
+      .catch(() => {})
+    void getSongs(client, { type: 'local', sort: 'added_at', order: 'desc', limit: 80 })
+      .then(({ songs }) => {
+        if (request !== catalogRequest.current) return
+        const found = new Map<string, Song>()
+        for (const song of songs ?? []) {
+          if (!song.album?.trim() || found.has(song.album)) continue
+          found.set(song.album, song)
+          if (found.size === PREVIEW_LIMIT) break
+        }
+        setAlbums([...found.values()])
+        markFresh('home:catalog')
       })
       .catch(() => {})
   }, [client])
-  useEffect(() => {
-    loadHomeStats()
-  }, [loadHomeStats])
 
-  // ── 常听歌手（曲库聚合 /songs/facets?field=artist，按曲目数排）──
-  const [artists, setArtists] = useState<SongFacet[]>([])
-  const artistsReqRef = useRef(0)
-  const loadHomeArtists = useCallback(() => {
-    if (!client) {
-      setArtists([])
-      return
-    }
-    const token = ++artistsReqRef.current
-    getFacets(client, 'artist', { sort: 'count', order: 'desc', limit: 10 })
-      .then((res) => {
-        if (token !== artistsReqRef.current) return
-        markFresh('home:artists')
-        setArtists(res.facets.filter((f) => f.value))
-      })
-      .catch(() => {})
-  }, [client])
-  useEffect(() => {
-    loadHomeArtists()
-  }, [loadHomeArtists])
-
-  // 档位机制已删（单列上下结构不分支）：收藏与随机的条数给足一屏横带
-  const FAV_LIMIT = 10
-  const [favSongs, setFavSongs] = useState<ServerSong[]>([])
-  const favsReqRef = useRef(0)
-  const loadHomeFavs = useCallback(() => {
-    if (!client) {
-      setFavSongs([])
-      return
-    }
-    const token = ++favsReqRef.current
-    getPlaylistSongs(client, FAVORITE_PLAYLIST_ID, { limit: 500 })
-      .then((res) => {
-        if (token !== favsReqRef.current) return
-        markFresh('home:favs')
-        setFavSongs(res.songs.slice(0, FAV_LIMIT))
-      })
-      .catch(() => {})
-  }, [client, FAV_LIMIT])
-  useEffect(() => {
-    loadHomeFavs()
-  }, [loadHomeFavs])
-
-  // ── 随便听听（/songs/random 一小批，「换一批」重拉；整批作为播放队列）──
-  const RAND_LIMIT = 10
-  const [randSongs, setRandSongs] = useState<ServerSong[]>([])
-  const randReqRef = useRef(0)
-  const loadHomeRandom = useCallback(() => {
-    if (!client) {
-      setRandSongs([])
-      return
-    }
-    const token = ++randReqRef.current
-    getRandomSongs(client, { limit: RAND_LIMIT })
-      .then((res) => {
-        if (token !== randReqRef.current) return
-        setRandSongs(res.songs)
-      })
-      .catch(() => {})
-  }, [client, RAND_LIMIT])
-  useEffect(() => {
-    loadHomeRandom()
-  }, [loadHomeRandom])
-
-  // ── 我的歌单排序（localStorage 记忆）：先按所选口径稳定排序，再把置顶稳定提到最前 ──
-  const [plSort, setPlSortState] = useState<PlSort>(readPlSort)
-  const setPlSort = (s: PlSort) => {
-    setPlSortState(s)
-    try {
-      localStorage.setItem(PL_SORT_KEY, s)
-    } catch {
-      /* 写不进去就只记忆本次会话 */
-    }
-  }
-  const sortedPls = useMemo(() => {
-    const bySort = [...regularPlaylists(playlists)].sort((a, b) => {
-      if (plSort === 'name') return a.name.localeCompare(b.name, 'zh')
-      if (plSort === 'count') return b.song_count - a.song_count
-      return (b.updated_at || '').localeCompare(a.updated_at || '')
-    })
-    return [...bySort].sort((a, b) => Number(!!b.pinned_at) - Number(!!a.pinned_at))
-  }, [playlists, plSort])
-
-  // 页面保活后的切回：首页数据过期才静默重拉（首页没有刷新钮，切回即兜底）
+  useEffect(loadRecent, [loadRecent])
+  useEffect(loadCatalog, [loadCatalog])
   useStaleReload(active, [
-    { key: 'home:recent', reload: () => loadHomeRecent() },
-    { key: 'home:added', reload: () => loadHomeAdded() },
-    { key: 'home:stats', reload: () => loadHomeStats() },
-    { key: 'home:artists', reload: () => loadHomeArtists() },
-    { key: 'home:favs', reload: () => loadHomeFavs() },
-    { key: 'home:rand', reload: () => loadHomeRandom() }
+    { key: 'home:recent', reload: loadRecent },
+    { key: 'home:catalog', reload: loadCatalog }
   ])
 
-  const playRecent = (id: string) => {
-    const idx = recent.findIndex((s) => String(s.id) === id)
-    if (idx < 0) return
-    void usePlayer.getState().playSongs(recent, idx, { type: 'recent', key: 'home' })
-  }
-
-  /** 收藏行起播：整份收藏的前 N 条为队列，上下文与 LikedPane 同口径 */
-  const playFav = (id: string) => {
-    const idx = favSongs.findIndex((s) => String(s.id) === id)
-    if (idx < 0) return
-    void usePlayer.getState().playSongs(favSongs, idx, { type: 'liked', key: 'favorite' })
-  }
-
-  /** 随便听听点卡：这一批随机歌就是队列（上下文 random，与页头随机播放同口径） */
-  const playRand = (id: string) => {
-    const idx = randSongs.findIndex((s) => String(s.id) === id)
-    if (idx < 0) return
-    void usePlayer.getState().playSongs(randSongs, idx, { type: 'random', key: 'shuffle' })
-  }
-
-  /** 歌单卡 hover ▶：拉整单歌曲起播（与歌单详情同一 PlaybackContext 口径） */
-  const playPlaylist = (id: number) => {
-    if (!client) return
-    getPlaylistSongs(client, id, { limit: 500 })
-      .then((res) => {
-        if (res.songs.length > 0) {
-          void usePlayer.getState().playSongs(res.songs, 0, { type: 'playlist', key: String(id) })
-        }
+  const userPlaylists = useMemo(
+    () =>
+      regularPlaylists(playlists).sort(
+        (a, b) =>
+          Number(Boolean(b.pinned_at)) - Number(Boolean(a.pinned_at)) ||
+          (b.updated_at || '').localeCompare(a.updated_at || '')
+      ),
+    [playlists]
+  )
+  const artists = useMemo(() => {
+    const played = new Map<string, { name: string; cover?: string; songs: number }>()
+    for (const song of recent) {
+      if (!song.artist?.trim() || song.type === 'radio') continue
+      const existing = played.get(song.artist)
+      played.set(song.artist, {
+        name: song.artist,
+        cover: existing?.cover || coverOf(song),
+        songs: (existing?.songs ?? 0) + 1
       })
-      .catch(() => {})
-  }
+    }
+    return [...played.values()].sort((a, b) => b.songs - a.songs).slice(0, PREVIEW_LIMIT)
+  }, [recent])
 
-  const plCount = regularPlaylists(playlists).length
-  const favCount = authStatus === 'authenticated' ? favoriteIds.size : 0
-  const statSub =
-    stats === null
-      ? authStatus === 'authenticated'
-        ? '正在读取曲库统计…'
-        : '连接服务器后，这里会显示你的曲库概览'
-      : `本地歌曲 ${stats.total_songs} · 歌单 ${plCount} · 收藏 ${favCount} · 累计收听 ${listenDuration(stats.total_duration)}`
-
-  // 歌单卡固定宽度（auto-fill 定宽列，卡片不随窗口缩放）；条数给足两行上限
-  const plLimit = 12
-
-  /* ── 共用渲染片段（compact / wide 两态复用，只换容器与数量）────────────── */
-
-  const playlistHead = (
-    <div
-      className={`${SECTION_HEAD} [&_.cnt]:ml-1 [&_.cnt]:text-micro [&_.cnt]:text-ink-3 [&>div]:flex [&>div]:items-center [&>div]:gap-1`}
-    >
-      <div>
-        <b>我的歌单</b>
-        <span className="cnt">{sortedPls.length}</span>
-        <div className="ml-2.5 flex items-center gap-0.5 rounded-pill border border-line border-solid bg-surface-2 p-[1.5px]">
-          {PL_SORTS.map((s) => (
-            <button
-              key={s.id}
-              className={`${SEG_BTN}${plSort === s.id ? ' on' : ''}`}
-              onClick={() => setPlSort(s.id)}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-        <button
-          className="cursor-pointer rounded-pill bg-accent-soft px-2.5 py-[3px] text-label text-accent transition-all hover:bg-accent hover:text-white"
-          onClick={openCreate}
-        >
-          ＋ 新建
-        </button>
-      </div>
-      <button className="link cursor-pointer" onClick={() => onNavigate?.('playlists')}>
-        全部
-      </button>
-    </div>
-  )
-
-  const plCards = (limit: number) => (
-    <>
-      {sortedPls.slice(0, limit).map((p) => (
-        <div
-          key={p.id}
-          className="plcard group min-w-0 cursor-pointer"
-          title={p.description || p.name}
-          onClick={() => onOpenPlaylist?.(p.id)}
-        >
-          <div
-            className={`pl-cv relative aspect-square overflow-hidden rounded-menu shadow-card transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
-              p.cover_url ? 'bg-surface-2' : gradOf(p.name)
-            }`}
-          >
-            {p.cover_url ? (
-              <CoverImg raw={p.cover_url} width={256} />
-            ) : (
-              <span className="grid h-full place-items-center text-[rgba(255,255,255,.9)] [&_.icon]:h-5 [&_.icon]:w-5">
-                <Icon name="i-list-music" />
-              </span>
-            )}
-            <button
-              className="pl-play absolute bottom-2 right-2 grid h-7 w-7 place-items-center rounded-full bg-[rgba(255,255,255,.94)] text-accent opacity-0 shadow-[0_2px_8px_rgba(30,25,70,.28)] transition-all duration-150 group-hover:opacity-100 hover:scale-105 [&_.icon]:h-3 [&_.icon]:w-3 [&_.icon]:fill-current [&_.icon]:stroke-none"
-              title="播放整个歌单"
-              onClick={(e) => {
-                e.stopPropagation()
-                playPlaylist(p.id)
-              }}
-            >
-              <Icon name="i-play" />
-            </button>
-          </div>
-          <b className="mt-1.5 block truncate text-ui font-semibold text-ink">{p.name}</b>
-          <span className="block truncate text-micro text-ink-3">
-            {p.song_count} 首 · {formatRelative(p.updated_at)}
-          </span>
-        </div>
-      ))}
-      {sortedPls.length === 0 ? (
-        <div className="self-center px-1 text-label leading-[1.7] text-ink-3">
-          {authStatus === 'authenticated'
-            ? '还没有歌单。点「＋ 新建」建第一个歌单，把常听的歌归到一起。'
-            : '连接服务器后可以创建歌单。'}
-        </div>
-      ) : null}
-    </>
-  )
-
-  /** 常听歌手圆头像：直径 110px，与歌曲缩略卡边长一致（视觉节奏对齐） */
-  const artistCell = (f: SongFacet) => (
-    <div
-      key={f.value}
-      className="arcell min-w-0 flex-none cursor-pointer text-center"
-      title={`${f.value} · ${f.count} 首`}
-      onClick={() => onNavigate?.('library')}
-    >
-      <div
-        className={`relative mx-auto grid h-[110px] w-[110px] place-items-center overflow-hidden rounded-full shadow-[0_2px_8px_rgba(40,35,80,.18)] ${
-          f.cover_url ? 'bg-surface-2' : gradOf(f.value)
-        }`}
-      >
-        {f.cover_url ? (
-          <CoverImg raw={f.cover_url} width={256} />
-        ) : (
-          <span className="font-semibold text-white text-hero">
-            {f.value.charAt(0).toUpperCase()}
-          </span>
-        )}
-        <span className="absolute bottom-0.5 right-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full border border-line bg-surface px-1 text-micro font-semibold tabular-nums text-ink-2">
-          {f.count}
-        </span>
-      </div>
-      <span className="mt-1.5 block truncate text-label text-ink-2">{f.value}</span>
-    </div>
-  )
-
-  /** 歌曲缩略卡横带：封面 + 歌名 + 歌手（随便听听 / 收藏 / 最近播放共用形态） */
-  const songCards = (songs: ServerSong[], play: (id: string) => void, emptyText: string) => (
-    <div className="flex flex-none flex-wrap gap-3.5">
-      {songs.map((s) => (
-        <div
-          key={s.id}
-          className="group w-[110px] min-w-0 flex-none cursor-pointer"
-          title={`${s.title} · ${s.artist || ''}`}
-          onClick={() => play(String(s.id))}
-        >
-          <div
-            className={`relative aspect-square overflow-hidden rounded-menu shadow-card transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
-              s.cover_url || s.source_cover_url ? 'bg-surface-2' : gradOf(s.title)
-            }`}
-          >
-            {s.cover_url || s.source_cover_url ? (
-              <CoverImg raw={s.cover_url || s.source_cover_url} width={128} />
-            ) : (
-              <span className="grid h-full place-items-center text-[rgba(255,255,255,.85)] [&_.icon]:h-4 [&_.icon]:w-4">
-                <Icon name="i-disc" />
-              </span>
-            )}
-            <span className="absolute bottom-1.5 right-1.5 grid h-6 w-6 place-items-center rounded-full bg-[rgba(255,255,255,.94)] text-accent opacity-0 shadow-[0_2px_8px_rgba(30,25,70,.28)] transition-all duration-150 group-hover:opacity-100 [&_.icon]:h-2.5 [&_.icon]:w-2.5 [&_.icon]:fill-current [&_.icon]:stroke-none">
-              <Icon name="i-play" />
-            </span>
-          </div>
-          <b className="mt-1.5 block truncate text-label font-semibold text-ink">{s.title}</b>
-          <span className="block truncate text-micro text-ink-3">{s.artist || ''}</span>
-        </div>
-      ))}
-      {songs.length === 0 ? (
-        <div className="px-1 py-2 text-label text-ink-3">{emptyText}</div>
-      ) : null}
-    </div>
-  )
-
-  /** 区头：标题 + 右侧动作位（查看全部 / 换一批） */
-  const headWith = (title: string, action?: { label: string; onClick: () => void }) => (
-    <div className={SECTION_HEAD}>
-      <b>{title}</b>
-      {action ? (
-        <button className="link cursor-pointer" onClick={action.onClick}>
-          {action.label}
-        </button>
-      ) : null}
-    </div>
-  )
-
-  /** 最近加入：专辑缩略卡网格（封面 + 专辑名 + 歌手），点击进曲库 */
-  const albumCards = () => (
-    <div className="grid flex-none grid-cols-[repeat(auto-fill,140px)] gap-x-3.5 gap-y-3 min-w-0">
-      {recentAdded.map((s) => (
-        <div
-          key={s.id}
-          className="group min-w-0 cursor-pointer"
-          title={`${s.album || s.title} · ${s.artist || ''}`}
-          onClick={() => onNavigate?.('library')}
-        >
-          <div
-            className={`relative aspect-square overflow-hidden rounded-menu shadow-card transition-all duration-150 group-hover:shadow-[0_6px_16px_rgba(40,35,80,.18)] ${
-              s.cover_url || s.source_cover_url ? 'bg-surface-2' : gradOf(s.album || s.title)
-            }`}
-          >
-            {s.cover_url || s.source_cover_url ? (
-              <CoverImg raw={s.cover_url || s.source_cover_url} width={256} />
-            ) : (
-              <span className="grid h-full place-items-center text-[rgba(255,255,255,.85)] [&_.icon]:h-4 [&_.icon]:w-4">
-                <Icon name="i-disc" />
-              </span>
-            )}
-          </div>
-          <b className="mt-1.5 block truncate text-label font-semibold text-ink">
-            {s.album || s.title}
-          </b>
-          <span className="block truncate text-micro text-ink-3">{s.artist || ''}</span>
-        </div>
-      ))}
-      {recentAdded.length === 0 ? (
-        <div className="px-1 py-2 text-label text-ink-3">
-          {authStatus === 'authenticated' ? '曲库还没有内容' : '连接服务器后这里会显示最新专辑'}
-        </div>
-      ) : null}
-    </div>
-  )
-
-  const statTiles = stats ? (
-    <div className="stgrid grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
-      {[
-        { v: String(stats.total_songs), l: '本地歌曲' },
-        { v: String(stats.album_count), l: '专辑' },
-        { v: String(favCount), l: '收藏' },
-        { v: String(stats.artist_count), l: '歌手' },
-        { v: listenDuration(stats.total_duration), l: '累计收听' }
-      ].map((t) => (
-        <div
-          key={t.l}
-          className="rounded-card border border-line border-solid bg-surface-2 px-3 pb-2 pt-2.5"
-        >
-          <b className="block text-head font-bold tabular-nums text-ink">{t.v}</b>
-          <span className="mt-0.5 block text-micro text-ink-3">{t.l}</span>
-        </div>
-      ))}
-    </div>
-  ) : (
-    <div className="px-1 py-2 text-label text-ink-3">正在读取曲库统计…</div>
-  )
+  const libraryRoute = { name: 'library' } as const
+  const albumsRoute = { name: 'library', focus: { view: 'albums' } } as const
+  const artistsRoute = { name: 'library', focus: { view: 'artists' } } as const
+  const playlistsRoute = { name: 'playlists' } as const
+  const recentRoute = { name: 'recent' } as const
+  const totals = [
+    {
+      title: '曲目',
+      count: stats ? stats.local_songs + stats.remote_songs : null,
+      route: libraryRoute
+    },
+    { title: '专辑', count: stats?.album_count, route: albumsRoute },
+    { title: '艺术家', count: stats?.artist_count, route: artistsRoute },
+    { title: '歌单', count: userPlaylists.length, route: playlistsRoute },
+    { title: '收藏', count: favoriteCount, route: { name: 'favorites' } as const }
+  ]
 
   return (
-    <div
-      className="content home on [&.home]:flex-col gap-[18px] [&[data-gview='grid']_.lt]:hidden [&[data-gview='grid']_.sgv]:flex [&_.sgv]:hidden min-h-full relative mx-auto w-full max-w-[1280px]"
-      data-pane="home"
-    >
-      {/* ── 单列上下结构：页头随内容一起滚动（不固定）
-          曲库概览 → 我的歌单 → 常听歌手 → 随便听听 → 收藏 → 最近播放 → 最近加入
-          滚动层已上移到 App.tsx 的 page-keep.home-outer（滚动条贴视口右缘）；
-          这里 min-h-full 让数据少时内容列撑满视口，数据多时自然长高交给外层滚。
-          各区块 flex-none 保持自然高度（不用 [&>*] 变体——Tailwind 扫描器不提取裸 >* 候选） ── */}
-      <div className="home-head items-baseline flex flex-none gap-2.5 justify-between">
-        <div className="flex min-w-0 items-baseline gap-2.5">
-          <b className="text-ink text-head font-bold tracking-[.2px]">首页</b>
-          <span className="text-ink-3 truncate text-label">{statSub}</span>
-        </div>
-        <button
-          className="btn-soft bg-accent text-white hover:bg-accent-strong border-transparent shadow-accent"
-          onClick={onRandom}
-        >
+    <div className="content on min-h-full min-w-0" data-pane="home">
+      <div className="home-head flex items-center justify-between gap-2">
+        <b className="text-ink text-head font-bold">首页</b>
+        <button type="button" className="btn-solid" onClick={onRandom}>
           <Icon name="i-shuffle" />
           随机播放
         </button>
       </div>
-
-      <section data-sec="stats" className="flex min-w-0 flex-none flex-col">
-        {statTiles}
-      </section>
-
-      <section data-sec="playlists" className="flex min-w-0 flex-none flex-col">
-        {playlistHead}
-        <div className="pl-grid grid flex-none grid-cols-[repeat(auto-fill,160px)] gap-x-3 gap-y-3.5 min-w-0">
-          {plCards(plLimit)}
-        </div>
-      </section>
-
-      <section data-sec="artists" className="flex min-w-0 flex-none flex-col">
-        <div className={SECTION_HEAD}>
-          <b>常听歌手</b>
-          <span className="text-micro text-ink-3">按曲库曲目数排序</span>
-          <button className="link cursor-pointer" onClick={() => onNavigate?.('library')}>
-            全部歌手
+      <div
+        className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,86px),1fr))] gap-2"
+        aria-label="曲库概览"
+      >
+        {totals.map(({ title, count, route }) => (
+          <button
+            key={title}
+            type="button"
+            className="border-line bg-surface-2 hover:text-accent text-ink flex min-w-0 flex-col gap-0.5 rounded-lg border px-3 py-2.5 text-left"
+            onClick={() => onNavigate(route)}
+          >
+            <span className="truncate text-title font-semibold tabular-nums">
+              {count?.toLocaleString('zh-CN') ?? '—'}
+            </span>
+            <span className="text-ink-3 truncate text-label">{title}</span>
           </button>
-        </div>
-        <div data-artist-band className="flex flex-wrap items-start gap-3.5">
-          {artists.slice(0, 10).map((f) => artistCell(f))}
-          {artists.length === 0 ? (
-            <div className="px-1 py-2 text-label text-ink-3">
-              {authStatus === 'authenticated'
-                ? '曲库里还没有歌手信息'
-                : '连接服务器后这里会显示常听歌手'}
-            </div>
-          ) : null}
-        </div>
-      </section>
-
-      <section data-sec="rand" className="flex min-w-0 flex-none flex-col">
-        {headWith('随便听听', { label: '换一批', onClick: () => loadHomeRandom() })}
-        {songCards(
-          randSongs,
-          playRand,
-          authStatus === 'authenticated' ? '曲库还没有内容' : '连接服务器后这里会推荐歌曲'
-        )}
-      </section>
-
-      <section data-sec="favs" className="flex min-w-0 flex-none flex-col">
-        {headWith('收藏的歌曲', { label: '查看全部', onClick: () => onNavigate?.('liked') })}
-        {songCards(
-          favSongs,
-          playFav,
-          authStatus === 'authenticated' ? '还没有收藏的歌曲' : '连接服务器后开始使用'
-        )}
-      </section>
-
-      <section data-sec="recent" className="flex min-w-0 flex-none flex-col">
-        {headWith('最近播放', { label: '查看全部', onClick: () => onNavigate?.('recent') })}
-        {songCards(
-          recent,
-          playRecent,
-          authStatus === 'authenticated' ? '还没有播放记录' : '连接服务器后开始播放'
-        )}
-      </section>
-
-      <section data-sec="added" className="flex min-w-0 flex-none flex-col">
-        {headWith('最近加入', { label: '本地曲库', onClick: () => onNavigate?.('library') })}
-        {albumCards()}
-      </section>
+        ))}
+      </div>
+      <div className="grid min-w-0 grid-cols-1 items-start gap-3 min-[900px]:grid-cols-2">
+        <OverviewSection
+          title="我的歌单"
+          empty="还没有歌单"
+          more={() => onNavigate(playlistsRoute)}
+        >
+          {userPlaylists.slice(0, PREVIEW_LIMIT).map((entry) => (
+            <OverviewItem
+              key={entry.id}
+              name={entry.name}
+              meta={`${entry.song_count} 首`}
+              cover={entry.cover_url ?? undefined}
+              icon="i-list-music"
+              onClick={() => onOpenPlaylist(entry.id)}
+            />
+          ))}
+        </OverviewSection>
+        <OverviewSection
+          title="常听艺术家"
+          empty="暂无播放记录"
+          more={() => onNavigate(artistsRoute)}
+        >
+          {artists.map(({ name, cover }) => (
+            <OverviewItem
+              key={name}
+              name={name}
+              cover={cover}
+              icon="i-user"
+              round
+              onClick={() =>
+                onNavigate({ name: 'library', focus: { view: 'artist', artist: name } })
+              }
+            />
+          ))}
+        </OverviewSection>
+        <OverviewSection title="最近加入" empty="暂无新专辑" more={() => onNavigate(albumsRoute)}>
+          {albums.map((song) => (
+            <OverviewItem
+              key={song.id}
+              name={song.album!}
+              meta={song.artist ?? undefined}
+              icon="i-disc"
+              cover={coverOf(song)}
+              onClick={() =>
+                onNavigate({
+                  name: 'library',
+                  focus: { view: 'album', album: song.album! },
+                  source: 'local'
+                })
+              }
+            />
+          ))}
+        </OverviewSection>
+        <OverviewSection title="最近播放" empty="暂无播放记录" more={() => onNavigate(recentRoute)}>
+          {recent.slice(0, PREVIEW_LIMIT).map((song, index) => (
+            <OverviewItem
+              key={song.id}
+              name={song.title}
+              meta={song.artist ?? undefined}
+              cover={coverOf(song)}
+              icon="i-play"
+              onClick={() => {
+                void usePlayer.getState().playSongs(recent, index, { type: 'recent', key: 'home' })
+              }}
+            />
+          ))}
+        </OverviewSection>
+      </div>
     </div>
   )
 }

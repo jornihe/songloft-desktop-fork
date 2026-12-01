@@ -350,6 +350,12 @@ export interface SubtitleLayout {
 }
 
 /** 主进程摆完窗之后**实际采纳**的窗口矩形（DIP）—— 渲染层拿它做上翻的握手 */
+/** 主窗口内播放键的中心和底边，坐标相对网页视口。 */
+export interface SubtitleOpenAnchor {
+  centerX: number
+  bottomY: number
+}
+
 export interface SubtitleWindowBounds {
   x: number
   y: number
@@ -946,6 +952,8 @@ export interface AppSettings {
   recentSongIds: number[]
   /** 最近播放的本地文件（绝对路径，最多 200 条，最新在前；不上传、不进后端） */
   recentLocalPaths: string[]
+  /** 只保存在当前电脑的收藏文件路径 */
+  favoriteLocalPaths: string[]
   /**
    * 从「GitHub 发现」装上的插件：`entryPath → 来源（仓库 id + 版本）`。
    *
@@ -1051,6 +1059,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastPane: null,
   recentSongIds: [],
   recentLocalPaths: [],
+  favoriteLocalPaths: [],
   // 没装过任何 GitHub 插件时是空的；老配置读回来由 { ...DEFAULT_SETTINGS, ...persisted } 补齐
   githubInstalls: {},
   // 默认开启：与改造之前的行为一致（那时它无条件参与聚合搜索）
