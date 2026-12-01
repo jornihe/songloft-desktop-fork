@@ -2,7 +2,12 @@ import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react'
 import type { Song } from '@shared/types'
 import { isUserPlaylist } from '@shared/playlist'
-import { neteaseErrorMessage, prepareNeteaseTrack, type NeteaseTrack } from '@/api/netease'
+import {
+  musicSourceError,
+  prepareMusicSourceTrack,
+  type OnlineTrackRef,
+  type TrackQuality
+} from '@/api/music-source'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { enqueueRemote } from '@/state/remotePlayback'
@@ -13,8 +18,7 @@ import { currentZoom } from '@/lib/use-free-drag'
 import { RMI } from '@/lib/wbui'
 import { Icon } from './ui/Icon'
 
-export type TrackAddSource =
-  Song | { track: NeteaseTrack; stored?: Song; quality?: { format: string; bitrate?: number } }
+export type TrackAddSource = Song | (OnlineTrackRef & { stored?: Song; quality?: TrackQuality })
 
 async function addToPlaylist(id: number, name: string, source: TrackAddSource): Promise<void> {
   const client = useAuth.getState().client
@@ -23,7 +27,7 @@ async function addToPlaylist(id: number, name: string, source: TrackAddSource): 
     const song =
       'track' in source
         ? (source.stored ??
-          (await prepareNeteaseTrack(client, source.track, AbortSignal.timeout(15_000))))
+          (await prepareMusicSourceTrack(client, source, AbortSignal.timeout(15_000))))
         : source
     if (client !== useAuth.getState().client) return
     const result = await usePlaylists.getState().addSongs(id, [song.id])
@@ -32,7 +36,8 @@ async function addToPlaylist(id: number, name: string, source: TrackAddSource): 
       result.added ? 'success' : 'info'
     )
   } catch (error) {
-    toast(neteaseErrorMessage(error, '加入歌单失败，请重试'), 'error')
+    const fallback = '加入歌单失败，请重试'
+    toast('track' in source ? musicSourceError(error, source.source, fallback) : fallback, 'error')
   }
 }
 
@@ -97,12 +102,7 @@ function TrackAddMenu({
         type="button"
         className={RMI}
         onClick={() => {
-          if ('track' in source)
-            enqueueRemote(source.track, {
-              ...source.quality,
-              libraryId: source.stored?.id
-            })
-          else enqueueRemote(source)
+          enqueueRemote(source)
           close()
         }}
       >

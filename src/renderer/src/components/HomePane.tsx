@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { LibraryStats, Playlist, Song } from '@shared/types'
 import { songCoverUrl } from '@shared/metadata'
-import { isLocalDailyPlaylist, isNeteaseDailyPlaylist } from '@shared/playlist'
+import { isLocalDailyPlaylist } from '@shared/playlist'
 import { getLibraryStats, getSong, getSongs } from '@/api/endpoints'
+import type { ApiClient } from '@/api/client'
+import { getSourceDailyPlaylist, isLegacyDailyPlaylist, type MusicSource } from '@/api/music-source'
 import { markFresh, useStaleReload } from '@/lib/stale'
 import { resolveRecentSongs } from '@/lib/recent'
+import type { MusicSourceChoice } from '@/lib/use-music-sources'
 import { useSongInfo } from '@/state/song-info'
 import { enrichSongsForDisplay } from '@/state/song-metadata'
 import { useAuth } from '@/state/useAuth'
@@ -14,6 +17,7 @@ import type { NativeRoute } from '@/state/useUi'
 import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { PageHeading } from './ui/PageHeading'
+import { MusicSourceSelect } from './MusicSourceSelect'
 
 const PREVIEW_LIMIT = 4
 const RAIL_LIMIT = 6
@@ -123,6 +127,7 @@ function HomeFeature({
 
 export function HomePane({
   active = true,
+  musicSources,
   todayTrack,
   frequentPlaylists,
   onRandom,
@@ -130,6 +135,7 @@ export function HomePane({
   onOpenPlaylist
 }: {
   active?: boolean
+  musicSources: MusicSourceChoice
   todayTrack?: Song
   frequentPlaylists: Playlist[]
   onRandom: () => void
@@ -137,6 +143,7 @@ export function HomePane({
   onOpenPlaylist: (id: number) => void
 }) {
   const client = useAuth((state) => (state.status === 'authenticated' ? state.client : null))
+  const source = musicSources.source
   const recentIds = useSettings((state) => state.settings.recentSongIds)
   const localFavoriteCount = useSettings((state) => state.settings.favoriteLocalPaths.length)
   const playlists = usePlaylists((state) => state.playlists)
@@ -145,9 +152,25 @@ export function HomePane({
   const [recent, setRecent] = useState<Song[]>([])
   const [albums, setAlbums] = useState<Song[]>([])
   const [stats, setStats] = useState<LibraryStats | null>(null)
+  const [daily, setDaily] = useState<{ client: ApiClient; source: MusicSource; id?: number }>()
   const recentRequest = useRef(0)
   const catalogRequest = useRef(0)
   const recentKey = useMemo(() => recentIds.slice(0, 24).join(','), [recentIds])
+
+  useEffect(() => {
+    if (!active || !client || !source?.daily) return
+    const controller = new AbortController()
+    void getSourceDailyPlaylist(client, source, controller.signal)
+      .then((id) => {
+        if (controller.signal.aborted) return
+        setDaily({ client, source, id })
+        const store = usePlaylists.getState()
+        if (id && !store.playlists.some((playlist) => playlist.id === id))
+          void store.load({ force: true, silent: true }).catch(() => undefined)
+      })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [active, client, source])
 
   const loadRecent = useCallback(() => {
     const request = ++recentRequest.current
@@ -228,7 +251,10 @@ export function HomePane({
   const favoriteRoute = { name: 'favorites' } as const
   const weeklyFavoriteRoute = { name: 'favorites', period: 'week' } as const
   const localDaily = userPlaylists.find(isLocalDailyPlaylist)
-  const neteaseDaily = userPlaylists.find(isNeteaseDailyPlaylist)
+  const dailyId = daily && daily.client === client && daily.source === source ? daily.id : undefined
+  const onlineDaily =
+    userPlaylists.find((playlist) => playlist.id === dailyId) ??
+    userPlaylists.find((playlist) => isLegacyDailyPlaylist(source, playlist))
   const latestTrack = todayTrack
   const cachedLatestCover = useSongInfo((s) =>
     latestTrack ? songCoverUrl(s.byId[latestTrack.id]) : ''
@@ -238,14 +264,14 @@ export function HomePane({
     if (active && latestTrack && !latestCover) void enrichSongsForDisplay([latestTrack])
   }, [active, latestTrack, latestCover])
   const features = [
-    ...(neteaseDaily
+    ...(onlineDaily
       ? [
           {
             label: '每日推荐',
-            caption: `${neteaseDaily.song_count} 首`,
-            cover: neteaseDaily.cover_url ?? undefined,
+            caption: `${onlineDaily.song_count} 首`,
+            cover: onlineDaily.cover_url ?? undefined,
             icon: 'i-shuffle',
-            activate: () => onOpenPlaylist(neteaseDaily.id)
+            activate: () => onOpenPlaylist(onlineDaily.id)
           }
         ]
       : []),
@@ -293,10 +319,13 @@ export function HomePane({
         className="home-head"
         title="首页"
         actions={
-          <button type="button" className="btn-solid" onClick={onRandom}>
-            <Icon name="i-shuffle" />
-            随机播放
-          </button>
+          <>
+            <MusicSourceSelect {...musicSources} />
+            <button type="button" className="btn-solid" onClick={onRandom}>
+              <Icon name="i-shuffle" />
+              随机播放
+            </button>
+          </>
         }
       />
       <div className="home-feature-grid" role="group" aria-label="快捷入口">
@@ -330,7 +359,7 @@ export function HomePane({
             <OverviewItem
               key={entry.id}
               name={
-                isNeteaseDailyPlaylist(entry)
+                entry.id === onlineDaily?.id || isLegacyDailyPlaylist(source, entry)
                   ? '每日推荐'
                   : isLocalDailyPlaylist(entry)
                     ? '本地日推'

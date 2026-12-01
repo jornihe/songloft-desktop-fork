@@ -13,7 +13,14 @@ import {
   reorderPlaylistSongs,
   setPlaylistVisibility
 } from '@/api/endpoints'
-import { prepareNeteaseTrack, type NeteaseTrack } from '@/api/netease'
+import type { NeteaseTrack } from '@/api/netease'
+import {
+  LEGACY_NETEASE_SOURCE,
+  onlineTrackKey,
+  prepareMusicSourceTrack,
+  type OnlineTrackRef,
+  type TrackQuality
+} from '@/api/music-source'
 import { gradOf } from '@/lib/grad-of'
 import { rowAddedAt, rowDuration, rowFormat, songToRow, type LibraryRow } from '@/lib/song-row'
 import { buildSongUrl } from '@/lib/url'
@@ -30,13 +37,13 @@ type QueueItem = {
   title: string
   artist: string
   id: number
-  netease?: NeteaseTrack
+  online?: OnlineTrackRef
   row?: LibraryRow
   libraryId?: number
   playedAt?: number
 }
 
-type QueueTrackInfo = { format?: string; bitrate?: number; libraryId?: number }
+type QueueSource = Song | (OnlineTrackRef & { stored?: Song; quality?: TrackQuality })
 export type RemotePlaylist = { id: number; name: string; songCount: number }
 
 export function remoteQueueRow(item: QueueItem, song?: Song): LibraryRow {
@@ -46,13 +53,13 @@ export function remoteQueueRow(item: QueueItem, song?: Song): LibraryRow {
         id: item.key,
         t: item.title,
         r: item.artist,
-        b: item.netease?.album ?? '',
+        b: item.online?.track.album ?? '',
         cv: gradOf(item.title),
-        cvUrl: item.netease?.cover,
-        src: item.netease ? 'net' : undefined,
-        sourceLabel: item.netease ? '网易云' : '—',
+        cvUrl: item.online?.track.cover,
+        src: item.online ? 'net' : undefined,
+        sourceLabel: item.online?.source.name ?? '—',
         f: '',
-        d: rowDuration(item.netease?.duration ?? 0)
+        d: rowDuration(item.online?.track.duration ?? 0)
       })
   return item.playedAt ? { ...row, pt: rowAddedAt(new Date(item.playedAt).toISOString()) } : row
 }
@@ -116,6 +123,18 @@ function readList<T>(key: string): T[] {
   }
 }
 
+function readQueue(key: string): QueueItem[] {
+  return readList<QueueItem & { netease?: NeteaseTrack }>(key).map(({ netease, ...item }) => {
+    if (!netease || item.online) return item
+    const online = {
+      source: LEGACY_NETEASE_SOURCE,
+      track: { ...netease, id: String(netease.id) }
+    }
+    const key = onlineTrackKey(online)
+    return { ...item, key, online, row: item.row ? { ...item.row, id: key } : undefined }
+  })
+}
+
 export async function loadRemotePlaylist(client: ApiClient, id: number): Promise<QueueItem[]> {
   const queue: QueueItem[] = []
   for (let offset = 0; ;) {
@@ -134,8 +153,8 @@ export async function loadRemotePlaylist(client: ApiClient, id: number): Promise
 }
 
 function resolveTrack(client: ApiClient, item: QueueItem): Promise<Song> {
-  return item.netease
-    ? prepareNeteaseTrack(client, item.netease, AbortSignal.timeout(15_000))
+  return item.online
+    ? prepareMusicSourceTrack(client, item.online, AbortSignal.timeout(15_000))
     : getSong(client, item.id)
 }
 
@@ -244,8 +263,8 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
       const targetKey = account ? (localStorage.getItem(account + '.target') ?? '') : ''
       set({
         account,
-        queue: account ? readList(account) : [],
-        recent: account ? readList(account + '.recent') : [],
+        queue: account ? readQueue(account) : [],
+        recent: account ? readQueue(account + '.recent') : [],
         playlists: account ? readList(account + '.playlists') : [],
         selectedList: null,
         targetKey,
@@ -512,17 +531,20 @@ export function subscribeRemotePlayback(): () => void {
   }
 }
 
-function makeQueueItem(song: Song | NeteaseTrack, neteaseInfo?: QueueTrackInfo): QueueItem {
-  const netease = 'cover' in song ? song : undefined
-  const key = (netease ? 'netease:' : 'song:') + song.id
+function makeQueueItem(source: QueueSource): QueueItem {
+  const online = 'track' in source ? { source: source.source, track: source.track } : undefined
+  const song = 'track' in source ? undefined : source
+  const track = 'track' in source ? source.track : source
+  const key = online ? onlineTrackKey(online) : 'song:' + track.id
   const item: QueueItem = {
     key,
-    id: song.id,
-    title: song.title,
-    artist: song.artist ?? '',
-    ...(netease ? { netease, libraryId: neteaseInfo?.libraryId } : {})
+    id: song?.id ?? 0,
+    title: track.title,
+    artist: track.artist ?? '',
+    online,
+    libraryId: 'track' in source ? source.stored?.id : undefined
   }
-  const row = remoteQueueRow(item, 'type' in song ? song : undefined)
+  const row = remoteQueueRow(item, song)
   const { t, r, b, cv, cvUrl, src, sourceLabel, d, f } = row
   item.row = {
     id: key,
@@ -534,29 +556,30 @@ function makeQueueItem(song: Song | NeteaseTrack, neteaseInfo?: QueueTrackInfo):
     src,
     sourceLabel: sourceLabel ?? (src === 'loc' ? '服务器' : undefined),
     d,
-    f: neteaseInfo
-      ? rowFormat({
-          format: neteaseInfo.format ?? '',
-          bit_rate: neteaseInfo.bitrate ?? 0,
-          is_live: false
-        })
-      : f
+    f:
+      'track' in source
+        ? rowFormat({
+            format: source.quality?.format ?? source.track.format ?? '',
+            bit_rate: source.quality?.bitrate ?? source.track.bitrate ?? 0,
+            is_live: false
+          })
+        : f
   }
   return item
 }
 
-export function enqueueRemote(song: Song | NeteaseTrack, neteaseInfo?: QueueTrackInfo): void {
+export function enqueueRemote(source: QueueSource): void {
   useRemotePlayback.getState().selectAccount()
   const { account, queue, saveQueue } = useRemotePlayback.getState()
   if (!account) {
     toast('连接服务器后可以加入远程队列', 'info')
     return
   }
-  if (song.id <= 0) {
+  if (!('track' in source) && source.id <= 0) {
     toast('请先将本机文件导入服务器曲库，再加入远程队列', 'info')
     return
   }
-  const item = makeQueueItem(song, neteaseInfo)
+  const item = makeQueueItem(source)
   if (queue.some((queued) => queued.key === item.key)) {
     toast('已在远程队列中', 'info')
     return

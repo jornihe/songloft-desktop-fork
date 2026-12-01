@@ -103,13 +103,13 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
   const [legacy, setLegacy] = useState<{ client: ApiClient; songs: Map<number, Song> }>()
   const songs = legacy?.client === client ? legacy?.songs : undefined
   const rows = useMemo(
-    () => queue.map((item) => remoteQueueRow(item, item.netease ? undefined : songs?.get(item.id))),
+    () => queue.map((item) => remoteQueueRow(item, item.online ? undefined : songs?.get(item.id))),
     [queue, songs]
   )
   const queueByKey = useMemo(() => new Map(queue.map((item) => [item.key, item])), [queue])
   const favoriteId = (key: string): number | undefined => {
     const item = queueByKey.get(key)
-    return item?.netease ? item.libraryId : item?.id
+    return item?.online ? item.libraryId : item?.id
   }
   const favorites = new Set(
     queue.filter((item) => favoriteIds.has(favoriteId(item.key) ?? 0)).map((item) => item.key)
@@ -145,7 +145,7 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
     void usePlaylists.getState().loadFavorites()
     let mounted = true
     const ids = [
-      ...new Set(manualQueue.filter((item) => !item.row && !item.netease).map((item) => item.id))
+      ...new Set(manualQueue.filter((item) => !item.row && !item.online).map((item) => item.id))
     ]
     void (async () => {
       const metadata = new Map<number, Song>()

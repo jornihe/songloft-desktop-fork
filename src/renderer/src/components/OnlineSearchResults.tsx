@@ -3,13 +3,16 @@ import type { Song } from '@shared/types'
 import type { ApiClient } from '@/api/client'
 import { getPlaylistSongs } from '@/api/endpoints'
 import {
-  getNeteaseQuality,
-  neteaseErrorMessage,
-  neteaseSongId,
-  prepareNeteaseTrack,
-  searchNetease,
-  type NeteaseTrack
-} from '@/api/netease'
+  loadSourceQuality,
+  musicSourceError,
+  onlineTrackKey,
+  prepareMusicSourceTrack,
+  searchMusicSource,
+  sourceTrackId,
+  type MusicSource,
+  type OnlineTrack,
+  type TrackQuality
+} from '@/api/music-source'
 import { gradOf } from '@/lib/grad-of'
 import { rowAddedAt, rowDuration, rowFormat } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
@@ -18,27 +21,27 @@ import { FAVORITE_PLAYLIST_ID, usePlaylists } from '@/state/usePlaylists'
 import { toast } from '@/state/useToasts'
 import { LibraryList } from './LibraryCore'
 
-export function NeteaseSearchResults({
+export function OnlineSearchResults({
   client,
+  source,
   query,
   librarySongs
 }: {
   client: ApiClient
+  source: MusicSource
   query: string
   librarySongs: Song[]
 }) {
-  const [tracks, setTracks] = useState<NeteaseTrack[] | null>(null)
+  const [tracks, setTracks] = useState<OnlineTrack[] | null>(null)
   const [error, setError] = useState('')
   const [current, setCurrent] = useState<string | null>(null)
-  const [qualities, setQualities] = useState<Awaited<ReturnType<typeof getNeteaseQuality>>>(
-    () => new Map()
-  )
+  const [qualities, setQualities] = useState<Map<string, TrackQuality>>(() => new Map())
   const [storedFavorites, setStoredFavorites] = useState<Song[]>([])
-  const [prepared, setPrepared] = useState<Map<number, Song>>(() => new Map())
+  const [prepared, setPrepared] = useState<Map<string, Song>>(() => new Map())
   const favoriteIds = usePlaylists((state) => state.favoriteIds)
   const lifetime = useRef<AbortController | null>(null)
   const playback = useRef<AbortController | null>(null)
-  const pendingFavorites = useRef(new Set<number>())
+  const pendingFavorites = useRef(new Set<string>())
 
   useEffect(() => {
     const controller = new AbortController()
@@ -50,15 +53,16 @@ export function NeteaseSearchResults({
     setStoredFavorites([])
     setPrepared(new Map())
     if (query.length > 100) {
-      setError('网易云搜索关键词最多 100 字')
+      setError('在线搜索关键词最多 100 字')
     } else {
-      void searchNetease(client, query, controller.signal)
+      void searchMusicSource(client, source, query, controller.signal)
         .then(async (results) => {
           if (controller.signal.aborted) return
           setTracks(results)
           if (!results.length) return
-          const formats = await getNeteaseQuality(
+          const formats = await loadSourceQuality(
             client,
+            source,
             results.map((track) => track.id),
             controller.signal
           ).catch(() => null)
@@ -66,7 +70,7 @@ export function NeteaseSearchResults({
         })
         .catch((cause: unknown) => {
           if (!controller.signal.aborted)
-            setError(neteaseErrorMessage(cause, '网易云搜索失败，请重试'))
+            setError(musicSourceError(cause, source, '搜索失败，请重试'))
         })
       void getPlaylistSongs(client, FAVORITE_PLAYLIST_ID, { keyword: query, limit: 500 })
         .then(({ songs }) => {
@@ -78,22 +82,22 @@ export function NeteaseSearchResults({
       controller.abort()
       playback.current?.abort()
     }
-  }, [client, query])
+  }, [client, source, query])
 
   const libraryBySource = useMemo(() => {
     const records = new Map(prepared)
     for (const song of [...librarySongs, ...storedFavorites]) {
-      const id = neteaseSongId(song)
+      const id = sourceTrackId(source, song)
       if (id !== undefined && (!records.has(id) || favoriteIds.has(song.id))) records.set(id, song)
     }
     return records
-  }, [favoriteIds, librarySongs, prepared, storedFavorites])
+  }, [favoriteIds, librarySongs, prepared, source, storedFavorites])
 
   const results = useMemo(() => {
     return (tracks ?? []).map((track) => {
       const quality = qualities.get(track.id)
       const stored = libraryBySource.get(track.id)
-      const id = 'netease:' + track.id
+      const id = onlineTrackKey({ source, track })
       return {
         track,
         favorite: stored !== undefined && favoriteIds.has(stored.id),
@@ -105,23 +109,23 @@ export function NeteaseSearchResults({
           cv: gradOf(track.title || id),
           cvUrl: track.cover || undefined,
           src: 'net' as const,
-          sourceLabel: '网易云',
+          sourceLabel: source.name,
           pt: stored ? rowAddedAt(stored.added_at) : undefined,
           f: rowFormat({
-            format: quality?.format ?? '',
-            bit_rate: quality?.bitrate ?? 0,
+            format: quality?.format ?? track.format ?? '',
+            bit_rate: quality?.bitrate ?? track.bitrate ?? 0,
             is_live: false
           }),
           d: rowDuration(track.duration)
         }
       }
     })
-  }, [favoriteIds, libraryBySource, qualities, tracks])
+  }, [favoriteIds, libraryBySource, qualities, source, tracks])
   const rows = results.map(({ row }) => row)
   const favorites = new Set(results.filter(({ favorite }) => favorite).map(({ row }) => row.id))
 
-  const prepare = async (track: NeteaseTrack, signal: AbortSignal) => {
-    const song = await prepareNeteaseTrack(client, track, signal)
+  const prepare = async (track: OnlineTrack, signal: AbortSignal) => {
+    const song = await prepareMusicSourceTrack(client, { source, track }, signal)
     signal.throwIfAborted()
     setPrepared((previous) => new Map(previous).set(track.id, song))
     return song
@@ -140,7 +144,7 @@ export function NeteaseSearchResults({
       await usePlayer.getState().playSongs([song], 0, { type: 'search', key: query })
     } catch (cause) {
       if (!controller.signal.aborted)
-        toast(neteaseErrorMessage(cause, '网易云歌曲暂时无法播放'), 'error')
+        toast(musicSourceError(cause, source, '歌曲暂时无法播放'), 'error')
     } finally {
       if (playback.current === controller) playback.current = null
     }
@@ -157,16 +161,17 @@ export function NeteaseSearchResults({
       const playlists = usePlaylists.getState()
       await playlists.setFavorite(song.id, !playlists.favoriteIds.has(song.id))
     } catch (cause) {
-      if (!signal.aborted) toast(neteaseErrorMessage(cause, '收藏失败'), 'error')
+      if (!signal.aborted) toast(musicSourceError(cause, source, '收藏失败'), 'error')
     } finally {
       pendingFavorites.current.delete(track.id)
     }
   }
 
   return (
-    <section className="flex min-w-0 flex-col gap-2" aria-label="网易云音乐">
+    <section className="flex min-w-0 flex-col gap-2" aria-label={source.name}>
       <h2 className="text-ink text-body font-semibold">
-        网易云音乐{rows.length ? ' · ' + rows.length : ''}
+        {source.name}
+        {rows.length ? ' · ' + rows.length : ''}
       </h2>
       {error || !rows.length ? (
         <p className="text-ink-3 text-label" aria-live="polite">
@@ -189,7 +194,12 @@ export function NeteaseSearchResults({
           addSource={(id) => {
             const track = results.find((entry) => entry.row.id === id)?.track
             return track
-              ? { track, stored: libraryBySource.get(track.id), quality: qualities.get(track.id) }
+              ? {
+                  source,
+                  track,
+                  stored: libraryBySource.get(track.id),
+                  quality: qualities.get(track.id)
+                }
               : undefined
           }}
         />

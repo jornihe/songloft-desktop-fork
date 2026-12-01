@@ -25,6 +25,7 @@ import { RemotePlaybackPane } from './components/RemotePlaybackPane'
 import { TodayPlaybackPane } from './components/TodayPlaybackPane'
 import { useFrequentPlaylists } from './lib/use-frequent-playlists'
 import { useTodayPlayback } from './lib/use-today-playback'
+import { useMusicSources } from './lib/use-music-sources'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
 import { PlaylistMetaModal } from './components/ui/PlaylistMetaModal'
@@ -190,6 +191,7 @@ function setDesktopLyricsOpen(open: boolean): void {
 }
 
 export function App() {
+  const musicSources = useMusicSources()
   /*
    * 扩展资源缓存的失效上报：主窗口是会话与插件列表的唯一主人（迷你窗没有列表），
    * 只有这里能把后端版本 / 插件列表签名交给主进程比对，由它清掉插件会话里的旧 bundle。
@@ -920,6 +922,7 @@ export function App() {
                     >
                       <HomePane
                         active={surface === 'native' && slot === 'home'}
+                        musicSources={musicSources}
                         todayTrack={todayPlayback.tracks[0]?.song}
                         frequentPlaylists={frequentPlaylists}
                         onRandom={playRandom}
@@ -996,6 +999,7 @@ export function App() {
                     >
                       <SearchPane
                         active={surface === 'native' && slot === 'search'}
+                        musicSources={musicSources}
                         onBack={back}
                         onOpenPlaylist={openPlaylist}
                       />

@@ -2,15 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { Song as ServerSong } from '@shared/types'
 import { getSongs } from '@/api/endpoints'
-import { getNeteaseQuality, neteaseSongId, NETEASE_PLUGIN } from '@/api/netease'
+import { loadSourceQuality, sourceTrackId } from '@/api/music-source'
+import type { MusicSourceChoice } from '@/lib/use-music-sources'
 import { useSongRows } from '@/lib/use-song-rows'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists, regularPlaylists } from '@/state/usePlaylists'
 import { useSearch } from '@/state/useSearch'
-import { usePlugins } from '@/state/usePlugins'
 import { LibraryList } from './LibraryCore'
-import { NeteaseSearchResults } from './NeteaseSearchResults'
+import { MusicSourceSelect } from './MusicSourceSelect'
+import { OnlineSearchResults } from './OnlineSearchResults'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { toast } from '@/state/useToasts'
@@ -34,15 +35,17 @@ type LoadState = 'idle' | 'loading' | 'done' | 'error'
 /**
  * 标题栏搜索的结果页。
  *
- * 服务器曲库和歌单沿用原有搜索。启用网易云扩展时，单独显示它的结果。
+ * 服务器曲库和歌单沿用原有搜索，在线部分由当前音源插件提供。
  * 关键词由 useSearch.query 驱动，输入草稿不参与请求。
  */
 export function SearchPane({
   active = true,
+  musicSources,
   onBack,
   onOpenPlaylist
 }: {
   active?: boolean
+  musicSources: MusicSourceChoice
   onBack: () => void
   onOpenPlaylist: (id: number) => void
 }) {
@@ -50,21 +53,13 @@ export function SearchPane({
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
   const playlists = usePlaylists((s) => s.playlists)
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
-  const netease = usePlugins((s) =>
-    s.plugins.some((plugin) => plugin.entryPath === NETEASE_PLUGIN && plugin.status === 'active')
-  )
+  const source = musicSources.source
 
   const [state, setState] = useState<LoadState>('idle')
   const [songs, setSongs] = useState<ServerSong[]>([])
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [current, setCurrent] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!active || !client || !query) return
-    const plugins = usePlugins.getState()
-    if (!plugins.loaded && !plugins.loading) void plugins.load().catch(() => undefined)
-  }, [active, client, query, attempt])
 
   useEffect(() => {
     if (!active) return
@@ -87,16 +82,21 @@ export function SearchPane({
     getSongs(client, { keyword: query, limit: 500 })
       .then(async (res) => {
         if (cancelled) return
-        const sourceIds = res.songs.map(neteaseSongId)
+        const legacyQuality = source?.protocol === 'netease-legacy' ? source : undefined
+        const sourceIds = res.songs.map(
+          (song) => legacyQuality && sourceTrackId(legacyQuality, song)
+        )
         const ids = [...new Set(sourceIds.filter((id) => id !== undefined))]
         const rows = res.songs.map((song, index) =>
           sourceIds[index] === undefined ? song : { ...song, format: '', bit_rate: 0 }
         )
         setSongs(rows)
         setState('done')
+        if (!legacyQuality) return
         for (let offset = 0; offset < ids.length; offset += 24) {
-          const formats = await getNeteaseQuality(
+          const formats = await loadSourceQuality(
             client,
+            legacyQuality,
             ids.slice(offset, offset + 24),
             controller.signal
           ).catch(() => null)
@@ -104,8 +104,8 @@ export function SearchPane({
           if (!formats.size) continue
           setSongs((currentSongs) =>
             currentSongs.map((song) => {
-              const neteaseId = neteaseSongId(song)
-              const quality = neteaseId === undefined ? undefined : formats.get(neteaseId)
+              const id = sourceTrackId(legacyQuality, song)
+              const quality = id === undefined ? undefined : formats.get(id)
               return quality
                 ? { ...song, format: quality.format, bit_rate: quality.bitrate ?? 0 }
                 : song
@@ -124,7 +124,7 @@ export function SearchPane({
       cancelled = true
       controller.abort()
     }
-  }, [active, client, query, attempt])
+  }, [active, client, query, attempt, source])
 
   const reload = useCallback(() => setAttempt((n) => n + 1), [])
   const rows = useSongRows(songs)
@@ -173,6 +173,9 @@ export function SearchPane({
               )}
             </div>
           </div>
+          <div className="ml-auto">
+            <MusicSourceSelect {...musicSources} />
+          </div>
         </div>
 
         {!query ? (
@@ -196,7 +199,7 @@ export function SearchPane({
               重试
             </button>
           </div>
-        ) : noResult && netease ? (
+        ) : noResult && source?.search ? (
           <p className="text-ink-3 text-label">服务器曲库没有找到相关歌曲或歌单</p>
         ) : noResult ? (
           <div className={STATE_BOX} aria-live="polite">
@@ -251,10 +254,11 @@ export function SearchPane({
             ) : null}
           </div>
         )}
-        {active && client && query && netease ? (
-          <NeteaseSearchResults
-            key={query + ':' + attempt}
+        {active && client && query && source?.search ? (
+          <OnlineSearchResults
+            key={JSON.stringify([source.entryPath, source.protocol, query, attempt])}
             client={client}
+            source={source}
             query={query}
             librarySongs={songs}
           />
