@@ -59,7 +59,7 @@ export type NativeRoute =
   | { name: 'playlist'; id: number }
   | { name: 'artist'; artist: string; local?: boolean; songIds?: number[] }
   | { name: 'album'; album: string; artist?: string; local?: boolean; songIds?: number[] }
-  | { name: 'settings' }
+  | { name: 'settings'; section?: 'extensions' }
 
 /** 曲库那一页的四种内容（共用 `MusicPanes.tsx` 的 LibraryPane） */
 export type LibraryRoute = Extract<NativeRoute, { name: 'library' | 'folders' | 'radio' | 'local' }>

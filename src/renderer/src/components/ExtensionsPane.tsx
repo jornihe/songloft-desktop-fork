@@ -23,14 +23,19 @@ import { ExtensionsStore } from './ExtensionsStore'
 
 export function ExtensionsPane({
   active,
+  showManagement = false,
   onOpenExtension,
   onShowSection
 }: {
   active: boolean
+  showManagement?: boolean
   onOpenExtension: (id: string) => void
   onShowSection: () => void
 }) {
   const [view, setView] = useState<'manage' | 'store'>('manage')
+  useEffect(() => {
+    if (showManagement) setView('manage')
+  }, [showManagement])
   const show = (next: 'manage' | 'store') => {
     setView(next)
     onShowSection()

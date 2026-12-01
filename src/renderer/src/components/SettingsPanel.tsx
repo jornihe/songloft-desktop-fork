@@ -1245,13 +1245,15 @@ export function SettingsPane({
   settings,
   update,
   onReset,
-  onOpenExtension
+  onOpenExtension,
+  focusExtensions = false
 }: {
   settings: Settings
   /** 立即校验 → 乐观生效 → 落盘；失败抛错，由这里回滚并提示 */
   update: (patch: Partial<Settings>) => Promise<void>
   onReset: () => Promise<SettingsResetResult>
   onOpenExtension: (id: string) => void
+  focusExtensions?: boolean
 }) {
   // 账号区直接读会话真状态（原版读的是 useAuth 同一份）：身份卡显示登录账号与服务器，
   // 动作是「切换账号」（openLogin，进登录页）与「退出登录」（吊销 + 清凭据 + 回登录页）
@@ -2070,6 +2072,11 @@ export function SettingsPane({
     alignSettingsAnchor(sc, id)
     spy()
   }
+  const goRef = useRef(go)
+  goRef.current = go
+  useEffect(() => {
+    if (focusExtensions && loggedIn) goRef.current('sec-extensions')
+  }, [focusExtensions, loggedIn])
 
   // 选中项使用和跳转相同的定位线；1px 容差处理非整数缩放。
   const spy = () => {
@@ -3484,6 +3491,7 @@ export function SettingsPane({
                 <SecTitle label="扩展" />
                 <ExtensionsPane
                   active={active === 'sec-extensions'}
+                  showManagement={focusExtensions}
                   onOpenExtension={onOpenExtension}
                   onShowSection={() => go('sec-extensions')}
                 />

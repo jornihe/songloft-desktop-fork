@@ -1034,6 +1034,11 @@ export function App() {
                         update={update}
                         onReset={resetSettings}
                         onOpenExtension={openExtension}
+                        focusExtensions={
+                          surface === 'native' &&
+                          route.name === 'settings' &&
+                          route.section === 'extensions'
+                        }
                       />
                     </div>
                   ) : null}
@@ -1071,6 +1076,7 @@ export function App() {
                   active={surface === 'extensions'}
                   onHome={goHome}
                   onGotoNormal={() => showSurface('native')}
+                  onBackToExtensions={() => navigate({ name: 'settings', section: 'extensions' })}
                   selectedId={extensionId}
                   onOpenExtension={openExtension}
                 />
