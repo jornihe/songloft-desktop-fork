@@ -1975,6 +1975,8 @@
   .extension-popover-list {
     @apply overflow-y-auto;
     max-height: min(20rem, 55vh);
+    scrollbar-color: var(--color-ink-3) transparent;
+    scrollbar-width: thin;
   }
   .extension-popover-item {
     @apply flex items-center gap-1 pr-1;
