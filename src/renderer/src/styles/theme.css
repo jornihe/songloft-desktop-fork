@@ -1396,7 +1396,7 @@
   /* ---- 分类标题与吸顶面包屑 ----
      大标题回归普通文档流（不再自带 sticky）：页面滚动时标题跟着滚走，吸顶交给
      .set-bar 面包屑条——分区顶越过内容区顶才显示。
-     面包屑是 .set-main 顶部的 sticky 元素（sticky 对 page-keep 的整页滚动生效）；
+     面包屑吸附在右侧滚动区 .set-main 顶部；
      高度 30px。内容是「主分类 › 当前子分类」（子分类取 spy 的 activeSub，仅当确实
      属于吸住的分区时显示）；底色不透明（surface）盖住滚过的行，底部细线与行分隔线同一根。
      注：sec-head（子分类标题）不做吸顶——子分区矮时没粘滞空间，行为不可靠。 */
@@ -1481,13 +1481,7 @@
     display: none;
   }
 
-  /* ---- 长内容页（设置）滚动 ----
-     滚动层已上移到 App.tsx 的 page-keep（滚动条贴视口右缘）；.set-main 只做
-     内容列锚点，**永远不许声明 overflow**：任一轴不是 visible 它就成了最近的
-     滚动容器，sticky 面包屑会从 page-keep 那儿被抢过来，而它自身高度由内容撑开、
-     纵向永不滚动，于是 sticky 没有吸附行程，窄窗下面包屑随内容一起滚出视口。
-     狭窗横向滚动兜底（内容列 380px 下限）因此下放到内层 .set-xscroll：它只包
-     section，面包屑留在它外面，横滚与吸顶各归各层，互不干扰。 */
+  /* 设置右栏纵向滚动。窄窗的横向滚动留在 .set-xscroll，面包屑放在其外面。 */
   .set-main {
     min-height: 0;
   }
@@ -1530,21 +1524,8 @@
     scrollbar-color: rgba(120, 115, 140, 0.34) transparent;
   }
 
-  /* ---- 导航子锚点的展开 / 收起 ----
-   子锚点只在父分区处于高亮（滚动联动或点击）时展开，收起时不占高度：
-   grid-template-rows 0fr→1fr 做高度过渡；visibility 保证收起后 Tab 穿不进去
-   （visibility 可插值：展开立即显形，收起在过渡结束才隐去）。 */
+  /* 当前分区的子锚点在主菜单下方，避免挪动其它分区按钮。 */
   .nav-sub {
-    display: grid;
-    grid-template-rows: 0fr;
-    transition: grid-template-rows 0.18s ease;
-  }
-  .nav-sub.open {
-    grid-template-rows: 1fr;
-  }
-  .nav-sub > div {
-    /* 树形引导线：压在父项图标中线上（px-2.5 + 14px icon → 中线约 17px），
-       子项文字经 8px 内缩后大致对齐父项文字，层级不用看颜色也能读出来 */
     border-left: 1px solid var(--color-line);
     display: flex;
     flex-direction: column;
@@ -1553,11 +1534,6 @@
     min-height: 0;
     overflow: hidden;
     padding: 1px 0 1px 8px;
-    visibility: hidden;
-    transition: visibility 0.18s;
-  }
-  .nav-sub.open > div {
-    visibility: visible;
   }
 
   /* ---- 常规·登录状态 ----
@@ -2617,7 +2593,7 @@
 
   /* 排除目录：三种方式 / 说明 / 输入框 / 已添加的目录 */
   /* 排除目录可折叠：整行头部（标题行+副标题）都可点，右侧只留「收起/展开」指示；
-     内容区 0fr→1fr 高度过渡 + visibility（与导航子锚点 .nav-sub 同一手法） */
+     内容区 0fr→1fr 高度过渡 + visibility */
   .ex-toggle {
     align-items: center;
     color: var(--color-ink-2);

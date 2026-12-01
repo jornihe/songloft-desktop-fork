@@ -52,7 +52,7 @@ import { StatRow } from './ui/StatRow'
 import { Tooltip } from './ui/Tooltip'
 import { ExtensionsPane } from './ExtensionsPane'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
-import type { AppInfo, LocalCacheStats } from '@shared/ipc'
+import { UI_SCALE, type AppInfo, type LocalCacheStats } from '@shared/ipc'
 import { isNewerVersion } from '@shared/version'
 import { REPO_RELEASES_URL, REPO_URL } from '@shared/links'
 import type {
@@ -1320,8 +1320,6 @@ export function SettingsPane({
   const [dupMenu, setDupMenu] = useState<{ x: number; y: number } | null>(null)
   const dupCaretRef = useRef<HTMLButtonElement | null>(null)
   const mainRef = useRef<HTMLDivElement | null>(null)
-  // 滚动层已上移到 App.tsx 的 page-keep（滚动条贴视口右缘）；.set-main 只当内容列锚点
-  const scrollEl = () => mainRef.current?.closest<HTMLElement>('.page-keep')
   const crumbRef = useRef<HTMLDivElement | null>(null)
   const [showCrumb, setShowCrumb] = useState(false)
 
@@ -1984,13 +1982,16 @@ export function SettingsPane({
   const activeNav = NAV.find((n) => n.id === active)
   const crumbSub = secNow(active)
 
+  const sectionInset = (sc: HTMLElement) =>
+    (Number.parseFloat(getComputedStyle(sc).scrollPaddingTop) || 0) * sc.currentCSSZoom
+  const subheadingInset = () => crumbRef.current?.getBoundingClientRect().height ?? 0
+
   const go = (id: string) => {
-    const sc = scrollEl()
+    const sc = mainRef.current
     const el = document.getElementById(id)
     if (!sc || !el) return
-    const isSub = !id.startsWith('sec-')
-    const headerHeight = isSub ? (crumbRef.current?.getBoundingClientRect().height ?? 0) : 0
-    const offset = el.getBoundingClientRect().top - sc.getBoundingClientRect().top - headerHeight
+    const inset = id.startsWith('sec-') ? sectionInset(sc) : subheadingInset()
+    const offset = el.getBoundingClientRect().top - sc.getBoundingClientRect().top - inset
     // 矩形用视口像素，scrollTop 用布局像素。设置页支持独立界面缩放。
     sc.scrollTo({ top: sc.scrollTop + offset / sc.currentCSSZoom, behavior: 'instant' })
     spy()
@@ -1998,20 +1999,20 @@ export function SettingsPane({
 
   // 高亮和吸顶标题都根据同一个分区更新；1px 容差处理非整数缩放的滚动取整。
   const spy = () => {
-    const sc = scrollEl()
+    const sc = mainRef.current
     if (!sc?.clientHeight) return
     const mainTop = sc.getBoundingClientRect().top
+    const sectionProbe = mainTop + sectionInset(sc) + 1
     let current: (typeof NAV)[number] = NAV[0]
     let sectionTop = mainTop
     for (const n of NAV) {
       const top = document.getElementById(n.id)?.getBoundingClientRect().top
-      if (top === undefined || top > mainTop + 1) continue
+      if (top === undefined || top > sectionProbe) continue
       current = n
       sectionTop = top
     }
     const stuck = sectionTop < mainTop - 1
-    const probe =
-      mainTop + (stuck ? (crumbRef.current?.getBoundingClientRect().height ?? 0) : 0) + 1
+    const probe = mainTop + subheadingInset() + 1
     let sub = ''
     if ('sub' in current) {
       for (const s of current.sub) {
@@ -2024,18 +2025,16 @@ export function SettingsPane({
     setShowCrumb(stuck)
   }
 
-  // 滚动层在 page-keep 上（不在 .set-main 上），原生监听它才收得到滚动事件。
-  // 用 ref 转发到最新 spy，避免每次 render 都重挂监听。
+  // 用 ref 转发右栏的滚动事件，避免每次 render 都重挂监听。
   const spyRef = useRef(spy)
   spyRef.current = spy
   useEffect(() => {
-    const sc = scrollEl()
-    const main = mainRef.current
-    if (!sc || !main) return
+    const sc = mainRef.current
+    if (!sc) return
     const handler = () => spyRef.current()
     const updateViewport = () => {
       if (!sc.clientHeight) return
-      main.style.setProperty('--settings-viewport-height', `${sc.clientHeight}px`)
+      sc.style.setProperty('--settings-viewport-height', `${sc.clientHeight}px`)
       handler()
     }
     const observer = new ResizeObserver(updateViewport)
@@ -2086,64 +2085,49 @@ export function SettingsPane({
     ))
 
   return (
-    <div className="content on flex min-h-full min-w-0 relative" data-pane="settings">
-      {/* 设置页嵌入内容区：与首页同一套「页头 + 内容体」结构（外层 .content 包装类提供内边距与段距）；
-          左导航与右栏内容一起随 page-keep 整页滚动（.set-main 只当内容列锚点，规则见 theme.css）。
-          登录状态已移到顶栏头像菜单（WinTopBar），页头只剩标题 */}
+    <div className="content on flex min-h-0 min-w-0 flex-1 relative" data-pane="settings">
       <div className="set-head flex flex-none items-center">
         <div className="text-ink text-head font-bold tracking-[.2px]">设置</div>
       </div>
-      <div id="page-settings" className="set-page relative flex flex-1">
-        {/* 轻量导航：不再复刻播放器侧边栏的底色和边框（那根是它的），只在右栏画分隔线；
-            主项 11px/中粗 + 图标，子项 10px/常规 + 树形引导线，层级一眼可分 */}
-        <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-label [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-150 [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-ui [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 sticky top-0 self-start w-[124px]">
-          {/* 子锚点变多后导航可能超高：锚点列表自己滚（细滚动条） */}
+      <div id="page-settings" className="set-page relative flex min-h-0 flex-1">
+        <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-label [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-150 [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-ui [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 w-[124px]">
           <nav
-            className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto [scrollbar-width:thin]"
+            className="mt-1 flex min-h-0 flex-1 flex-col items-stretch gap-0.5 overflow-y-auto [scrollbar-width:thin] [&>.n]:shrink-0"
             aria-label="设置分区"
           >
             {NAV.map((n) => (
-              <Fragment key={n.id}>
-                <button
-                  className={`n${active === n.id ? ' active' : ''}`}
-                  aria-current={active === n.id ? 'true' : undefined}
-                  aria-expanded={'sub' in n ? active === n.id : undefined}
-                  onClick={() => go(n.id)}
-                >
-                  <Icon name={n.icon} />
-                  {n.label}
-                </button>
-                {'sub' in n && n.sub ? (
-                  /* 子锚点跟随父级高亮展开：滚动联动进入该分区才展开，滚走即收起 */
-                  <div className={`nav-sub${active === n.id ? ' open' : ''}`}>
-                    <div>
-                      {n.sub.map((s) => (
-                        <button
-                          key={s.id}
-                          className={`n sub${activeSub === s.id ? ' active' : ''}`}
-                          aria-current={activeSub === s.id ? 'true' : undefined}
-                          onClick={() => go(s.id)}
-                        >
-                          {s.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
-              </Fragment>
+              <button
+                key={n.id}
+                className={`n${active === n.id ? ' active' : ''}`}
+                aria-current={active === n.id ? 'true' : undefined}
+                onClick={() => go(n.id)}
+              >
+                <Icon name={n.icon} />
+                {n.label}
+              </button>
             ))}
+            {activeNav && 'sub' in activeNav ? (
+              <div className="nav-sub mt-2 shrink-0" role="group" aria-label={activeNav.label}>
+                {activeNav.sub.map((s) => (
+                  <button
+                    key={s.id}
+                    className={`n sub${activeSub === s.id ? ' active' : ''}`}
+                    aria-current={activeSub === s.id ? 'true' : undefined}
+                    onClick={() => go(s.id)}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </nav>
         </div>
 
-        {/* 单页长滚动：七个分区常驻堆叠，左栏锚点定位；h4 样式沿用容器级任意变体。
-            border-l 是导航与内容之间唯一的分隔（导航自身不再带底色和边框） */}
-        {/* h4 下间距走 theme.css 的 padding-bottom；吸顶已移交给 .set-bar 面包屑条，
-            标题本身不再 sticky，滚动时跟着内容滚走 */}
         <div
           ref={mainRef}
-          className="set-main border-line border-l [&_h4]:text-ink [&_h4]:text-title [&_h4]:font-bold [&_h4]:tracking-[.2px] min-w-0 flex-1 pl-4 pr-1.5 pb-0.5"
+          className="set-main lib-outer border-line border-l [&_h4]:text-ink [&_h4]:text-title [&_h4]:font-bold [&_h4]:tracking-[.2px] min-w-0 flex-1 overflow-x-hidden overflow-y-auto pl-4 pr-1.5 pb-0.5 pt-[18px] scroll-pt-[18px]"
         >
-          {/* 吸顶面包屑放进滚动内容顶部，sticky top-0 对 page-keep 生效；
+          {/* 吸顶面包屑放在右栏滚动内容顶部；
               aria-hidden：分区与子分类信息左栏导航高亮已有，读屏不必念两遍 */}
           <div ref={crumbRef} className="set-bar" data-visible={showCrumb} aria-hidden="true">
             <span className="crumb">{activeNav?.label}</span>
@@ -2156,8 +2140,7 @@ export function SettingsPane({
           </div>
 
           {/* 横向滚动兜底层：只包各分区，.set-bar 留在它外面 —— 这一层在窄窗才
-              开 overflow-x，而任何 overflow 非 visible 的元素都会成为最近滚动容器，
-              面包屑若落在里面就会丢掉 page-keep 的 sticky（见 theme.css 的 .set-main 段） */}
+              开 overflow-x，避免影响面包屑吸顶。 */}
           <div className="set-xscroll">
             <section id="sec-general" className="set-pane on mb-8" aria-label="常规">
               <SecTitle label="常规" />
@@ -2577,19 +2560,22 @@ export function SettingsPane({
               ) : null}
               <Row
                 title="界面缩放"
-                sub="整体放大或缩小界面（75%–150%），列表、字号、间距与滚动条一起走；即时生效"
+                sub={`整体放大或缩小界面（${UI_SCALE.minPercent}%–${UI_SCALE.maxPercent}%），即时生效`}
               >
                 <div className="sr-ctl flex items-center gap-2.5">
                   <Slider
-                    /* 0.75–1.5 映射到 0–75（每 1 = 1%），onChange 量化到 5% 一档（0.05） */
-                    value={settings.uiScale - 0.75}
-                    max={0.75}
-                    onChange={(raw) => set('uiScale')(Math.round((0.75 + raw) * 20) / 20)}
+                    value={(settings.uiScale / UI_SCALE.baseline) * 100 - UI_SCALE.minPercent}
+                    max={UI_SCALE.maxPercent - UI_SCALE.minPercent}
+                    onChange={(raw) => {
+                      const steps = Math.round(raw / UI_SCALE.stepPercent)
+                      const percent = UI_SCALE.minPercent + steps * UI_SCALE.stepPercent
+                      set('uiScale')((percent * UI_SCALE.baseline) / 100)
+                    }}
                     ariaLabel="界面缩放"
                     className="w-40"
                   />
                   <span className="sr-val w-9 text-right">
-                    {Math.round(settings.uiScale * 100)}%
+                    {Math.round((settings.uiScale / UI_SCALE.baseline) * 100)}%
                   </span>
                 </div>
               </Row>
@@ -3576,7 +3562,7 @@ export function SettingsPane({
                         setExInput('')
                         setActive('sec-general')
                         setActiveSub('')
-                        scrollEl()?.scrollTo({ top: 0 })
+                        mainRef.current?.scrollTo({ top: 0 })
                         void onReset()
                           .then(() => notify('已恢复默认设置 · 主题回到暮紫'))
                           .catch((error: unknown) => notify('恢复默认失败：' + errText(error)))

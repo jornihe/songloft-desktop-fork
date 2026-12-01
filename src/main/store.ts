@@ -28,6 +28,8 @@ import {
   type SkinId,
   UI_SETTING_RANGES,
   UI_BOOLEAN_KEYS,
+  UI_SCALE_MIN,
+  UI_SCALE_MAX,
   type UiRangeKey
 } from '@shared/ipc'
 import { EMPTY_RENDER_CACHE_STATE, type RenderCacheState } from '@shared/render-cache'
@@ -220,9 +222,9 @@ function normalizeUiSettings(raw: Partial<ClientUiSettings> | undefined): Client
     const value = raw[key]
     if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) out[key] = value
   }
-  // 界面缩放：连续倍率，越界 clamp（旧配置的 density 档位串不认，自然回落默认 1）
+  // 保留旧配置的实际缩放倍率，并限制在当前滑块支持的范围。
   if (typeof raw.uiScale === 'number' && Number.isFinite(raw.uiScale)) {
-    out.uiScale = Math.min(1.5, Math.max(0.75, raw.uiScale))
+    out.uiScale = Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, raw.uiScale))
   }
   if (Array.isArray(raw.excludedDirs) && raw.excludedDirs.length === 3) {
     const lists = raw.excludedDirs

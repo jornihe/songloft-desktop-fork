@@ -4,6 +4,7 @@ import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { useSearch } from '@/state/useSearch'
 import { ExtensionsToolbar } from './ExtensionsToolbar'
+import { TitlebarHomeButton } from './TitlebarHomeButton'
 
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-150 h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
@@ -38,6 +39,7 @@ const SEARCH_BOX =
  */
 export function WinTopBar({
   authed,
+  onHome,
   onSettings,
   onGotoMini,
   onOpenExtension,
@@ -45,6 +47,7 @@ export function WinTopBar({
 }: {
   /** 未连接服务器时是纯本地播放器：模式切换与搜索都收掉（仍可从侧栏「连接服务器」登录） */
   authed: boolean
+  onHome: () => void
   onSettings: () => void
   onGotoMini: () => void
   onOpenExtension: (id: string) => void
@@ -97,12 +100,7 @@ export function WinTopBar({
 
   return (
     <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-3.5 h-11 relative px-3.5 py-0">
-      <div className="items-center flex flex-none gap-3.5">
-        <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
-        <div className="win-logo items-center flex text-body font-semibold gap-2 whitespace-nowrap">
-          SONGLOFT
-        </div>
-      </div>
+      <TitlebarHomeButton onHome={onHome} />
 
       {/* 空白带用**空叶子 div** 承担：拖拽判定只认命中元素自身的矩形，
           容器（哪怕写了 drag）在部分平台上不算数；空 div 没有子元素，命中它就能拖。 */}

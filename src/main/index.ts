@@ -95,6 +95,8 @@ import { DEV_SERVER_URL, createMainWindow } from './windows'
 import {
   applyFormOnTop,
   forgetWindowForm,
+  getWindowForm,
+  getWindowLoginBounds,
   setMiniFormLayout,
   setWindowForm,
   setWindowLoginLock
@@ -764,11 +766,9 @@ function registerIpcHandlers(): void {
   handle(IPC.windowToggleMaximize, (event) => {
     const win = senderWindow(event)
     if (!win) return false
-    /*
-     * 迷你形态把 maximizable 关掉了（见 window-form.ts 的 enforceNonMaximized）：
-     * 程序化调用这条路也要堵 —— 不可最大化的窗口对这条 IPC 一律不动。
-     */
-    if (!win.isMaximizable()) return win.isMaximized()
+    // Windows 的透明窗口可能没有系统最大化标志，Electron 仍支持程序化最大化。
+    // 由应用自己的窗口形态和登录锁判断是否允许这条操作。
+    if (getWindowForm(win) !== 'main' || getWindowLoginBounds(win)) return win.isMaximized()
     if (win.isMaximized()) win.unmaximize()
     else win.maximize()
     return win.isMaximized()

@@ -31,7 +31,15 @@ import {
   setVolumeNormalize
 } from '@/api/endpoints'
 import type { AutoScanSetting, PlaylistMode } from '@shared/types'
-import { UI_BOOLEAN_KEYS, UI_SETTING_RANGES, type AppSettings, type UiRangeKey } from '@shared/ipc'
+import {
+  UI_BOOLEAN_KEYS,
+  UI_SCALE,
+  UI_SCALE_MAX,
+  UI_SCALE_MIN,
+  UI_SETTING_RANGES,
+  type AppSettings,
+  type UiRangeKey
+} from '@shared/ipc'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import { requireClient } from './useAuth'
 import { useSettings } from './useSettings'
@@ -108,7 +116,9 @@ function validate(patch: Partial<Settings>): void {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
       throw new Error('界面缩放必须是数字')
     }
-    if (value < 0.75 || value > 1.5) throw new Error('界面缩放超出范围（75%–150%）')
+    if (value < UI_SCALE_MIN || value > UI_SCALE_MAX) {
+      throw new Error(`界面缩放超出范围（${UI_SCALE.minPercent}%–${UI_SCALE.maxPercent}%）`)
+    }
   }
   if (patch.excludedDirs !== undefined) {
     const dirs = patch.excludedDirs

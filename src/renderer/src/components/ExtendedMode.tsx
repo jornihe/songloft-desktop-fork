@@ -14,6 +14,7 @@ import { usePlugins } from '@/state/usePlugins'
 import { useAuth } from '@/state/useAuth'
 import { Icon } from './ui/Icon'
 import { ExtensionsToolbar } from './ExtensionsToolbar'
+import { TitlebarHomeButton } from './TitlebarHomeButton'
 import { Tooltip } from './ui/Tooltip'
 
 /** 宿主桥：guest → 宿主只走 console 通道（preload 被主进程移除，见 windows.ts） */
@@ -274,11 +275,13 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
 
 export function ExtendedMode({
   active = false,
+  onHome,
   onGotoNormal,
   selectedId,
   onOpenExtension
 }: {
   active?: boolean
+  onHome: () => void
   onGotoNormal: () => void
   selectedId: string | null
   onOpenExtension: (id: string) => void
@@ -295,10 +298,7 @@ export function ExtendedMode({
     //   真实应用外面已经有一层 .win，所以只留「铺满内容面」的职责。
     <div className="bg-surface flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-1.5 h-11 relative px-3.5 py-0">
-        <div className="brand-mark bg-[image:var(--logo-url)] bg-center bg-no-repeat bg-contain flex-none h-5 w-5"></div>
-        <div className="win-logo items-center flex text-body font-semibold gap-2 whitespace-nowrap">
-          SONGLOFT
-        </div>
+        <TitlebarHomeButton onHome={onHome} />
         <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
         {active ? (
           <ExtensionsToolbar

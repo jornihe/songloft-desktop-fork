@@ -616,6 +616,10 @@ export function App() {
   }, [])
 
   const [extensionId, setExtensionId] = useState<string | null>(null)
+  const goHome = () => {
+    setFullPlayer(false)
+    navigate({ name: 'home' })
+  }
   const openExtension = useCallback(
     (id: string) => {
       setExtensionId(id)
@@ -822,6 +826,7 @@ export function App() {
               >
                 <WinTopBar
                   authed={authed}
+                  onHome={goHome}
                   onSettings={openSettings}
                   onGotoMini={() => setWindowForm('mini')}
                   onOpenExtension={openExtension}
@@ -912,7 +917,7 @@ export function App() {
                   ) : null}
                   {visitedSlots.has('settings') ? (
                     <div
-                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+                      className="page-keep flex min-h-0 flex-1 flex-col overflow-hidden"
                       data-hidden={slot !== 'settings' ? 'true' : undefined}
                     >
                       <SettingsPane
@@ -954,6 +959,7 @@ export function App() {
               >
                 <ExtendedMode
                   active={surface === 'extensions'}
+                  onHome={goHome}
                   onGotoNormal={() => showSurface('native')}
                   selectedId={extensionId}
                   onOpenExtension={openExtension}

@@ -39,11 +39,21 @@ export default {
     },
     {
       id: 'settings',
-      title: '标题栏齿轮打开设置（八分区）',
+      title: '标题栏齿轮打开设置（九分区）',
       run: "window.__t.clickIcon('i-gear')",
       expect: {
         setTitle: exactly('设置'),
-        settingsNav: equals('常规', '外观', '播放', '音乐库', '缓存', '网络', '快捷键', '关于')
+        settingsNav: equals(
+          '常规',
+          '外观',
+          '播放',
+          '音乐库',
+          '缓存',
+          '网络',
+          '扩展',
+          '快捷键',
+          '关于'
+        )
       }
     },
     {
@@ -106,6 +116,37 @@ export default {
       }
     },
     {
+      id: 'home-logo-native',
+      title: '点击音乐界面的标志，从设置回首页',
+      run: "window.__t.clickLabel('返回首页')",
+      expect: { surface: exactly('native'), pane: exactly('home') }
+    },
+    {
+      id: 'settings-before-extension',
+      title: '进入设置，区分直接回首页和返回原页面',
+      run: "window.__t.clickIcon('i-gear')",
+      expect: { setTitle: exactly('设置') }
+    },
+    {
+      id: 'extensions-menu-before-logo',
+      title: '从设置打开扩展菜单',
+      run: "window.__t.clickLabel('打开扩展菜单')",
+      probe: "window.__t.vis('[aria-label=扩展菜单]').length",
+      expect: { probe: exactly(1) }
+    },
+    {
+      id: 'extension-before-logo',
+      title: '从设置切到扩展页面',
+      run: "window.__t.clickLabel('打开扩展：歌词补全')",
+      expect: { surface: exactly('extensions') }
+    },
+    {
+      id: 'home-logo-extension',
+      title: '点击扩展界面的标志，直接回首页',
+      run: "window.__t.clickLabel('返回首页')",
+      expect: { surface: exactly('native'), pane: exactly('home') }
+    },
+    {
       id: 'mini-enter',
       title: '标题栏切迷你形态（同一窗口）',
       run: "window.__t.clickIcon('i-pip')",
@@ -122,7 +163,7 @@ export default {
       expect: {
         winForm: exactly('main'),
         miniControls: exactly(0),
-        settingsNav: atLeast(8)
+        pane: exactly('home')
       }
     }
   ]

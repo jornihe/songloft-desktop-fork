@@ -551,6 +551,11 @@ export type ExtensionSidebarState = 'expanded' | 'collapsed' | 'hidden'
  */
 export type SkinId = 'default' | 'forest' | 'sun' | 'sakura' | 'ocean' | 'graphite'
 
+// 存盘使用实际 CSS 倍率。显示百分比以界面基准为参照。
+export const UI_SCALE = { baseline: 1.25, minPercent: 75, maxPercent: 150, stepPercent: 5 } as const
+export const UI_SCALE_MIN = (UI_SCALE.minPercent * UI_SCALE.baseline) / 100
+export const UI_SCALE_MAX = (UI_SCALE.maxPercent * UI_SCALE.baseline) / 100
+
 /**
  * 设置页（原型 1:1 那一屏）的偏好。
  *
@@ -602,7 +607,7 @@ export interface ClientUiSettings {
   surfaceDark: string
   inkLight: string
   inkDark: string
-  /** 界面缩放：整体放大 / 缩小的倍率 0.75–1.5，1 = 原始大小（与 AppSettings 顶层同名双写） */
+  /** 实际 CSS 缩放倍率（与 AppSettings 顶层同名双写） */
   uiScale: number
   startup: number
   rememberProgress: boolean
@@ -680,7 +685,7 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   surfaceDark: '',
   inkLight: '',
   inkDark: '',
-  uiScale: 1,
+  uiScale: UI_SCALE.baseline,
   startup: 0,
   rememberProgress: true,
   autoNext: true,
@@ -777,7 +782,7 @@ export interface AppSettings {
   surfaceDark: string
   inkLight: string
   inkDark: string
-  /** 界面缩放倍率 0.75–1.5，1 = 原始大小（权威在 uiSettings，同 accent：store 读盘对齐、toAppPatch 双写） */
+  /** 实际 CSS 缩放倍率，由 uiSettings 同步 */
   uiScale: number
   /**
    * **普通（非迷你）窗口**的整窗不透明度 0–100：100 = 完全实心（默认，观感与改动前一致），
@@ -996,7 +1001,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   surfaceDark: '',
   inkLight: '',
   inkDark: '',
-  uiScale: 1,
+  uiScale: UI_SCALE.baseline,
   // 两个整窗浓度都默认实心：透明窗口只是提供可能，要不要真透由用户拧滑块决定
   windowOpacity: 100,
   // 迷你形态同样默认实心
