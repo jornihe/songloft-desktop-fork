@@ -62,6 +62,8 @@ export interface RequestOptions {
   signal?: AbortSignal
   /** 跳过认证与刷新逻辑（登录、探测等） */
   anonymous?: boolean
+  /** 插件上游登录失效时的错误码。该错误不影响 Songloft 会话。 */
+  serviceLoginError?: string
   /**
    * 这一次请求的超时（ms）。不传走 DEFAULT_REQUEST_TIMEOUT_MS；传 0 表示不设超时。
    * 与 `signal` 同时给出时以 `signal` 为准（调用方自己掐的表更懂这次请求）。
@@ -252,6 +254,15 @@ export class ApiClient {
     const response = await this.rawRequest(path, options)
 
     if (response.status === 401 && !options.anonymous) {
+      if (options.serviceLoginError) {
+        const payload = (await response
+          .clone()
+          .json()
+          .catch(() => null)) as {
+          error?: unknown
+        } | null
+        if (payload?.error === options.serviceLoginError) return this.unwrap<T>(response, path)
+      }
       const refreshed = await this.refreshTokens()
       if (refreshed) {
         const retried = await this.rawRequest(path, options)

@@ -30,6 +30,24 @@ afterEach(() => {
 })
 
 describe('ApiClient 的 401 处理', () => {
+  it('网易云扫码会话失效时保留 Songloft 登录状态', async () => {
+    const fetch = vi.fn(async () => jsonResponse(401, { error: 'login_required' }))
+    vi.stubGlobal('fetch', fetch)
+    const onAuthLost = vi.fn()
+    const client = new ApiClient(BASE, { onTokens: vi.fn(), onAuthLost })
+    client.setTokens(tokens('songloft'))
+
+    await expect(
+      client.request('/jsplugin/daily-recommendation/netease/search', {
+        serviceLoginError: 'login_required'
+      })
+    ).rejects.toMatchObject({ status: 401, message: 'login_required' })
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(onAuthLost).not.toHaveBeenCalled()
+    expect(client.getAccessToken()).toBe('songloft')
+  })
+
   it('没带 token 的 401 只算「没登录」：不刷新、不判会话失效', async () => {
     const urls: string[] = []
     vi.stubGlobal(

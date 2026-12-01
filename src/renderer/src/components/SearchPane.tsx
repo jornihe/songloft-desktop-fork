@@ -2,12 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { Song as ServerSong } from '@shared/types'
 import { getSongs } from '@/api/endpoints'
+import { NETEASE_PLUGIN } from '@/api/netease'
 import { useSongRows } from '@/lib/use-song-rows'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists, regularPlaylists } from '@/state/usePlaylists'
 import { useSearch } from '@/state/useSearch'
+import { usePlugins } from '@/state/usePlugins'
 import { LibraryList } from './LibraryCore'
+import { NeteaseSearchResults } from './NeteaseSearchResults'
 import { Icon } from './ui/Icon'
 import { toast } from '@/state/useToasts'
 
@@ -28,9 +31,8 @@ type LoadState = 'idle' | 'loading' | 'done' | 'error'
 /**
  * 标题栏搜索的结果页。
  *
- * 歌曲走后端 /songs?keyword= 真接口；歌单数量有限，直接对 usePlaylists 的缓存做
- * 名称/描述匹配（后端没有歌单搜索接口）。两个来源合并展示：有条目的分区才出现，
- * 都没有才落到「无结果」态。关键词由 useSearch.query 驱动，输入草稿不参与请求。
+ * 服务器曲库和歌单沿用原有搜索。启用网易云扩展时，单独显示它的结果。
+ * 关键词由 useSearch.query 驱动，输入草稿不参与请求。
  */
 export function SearchPane({
   active = true,
@@ -45,12 +47,21 @@ export function SearchPane({
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
   const playlists = usePlaylists((s) => s.playlists)
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
+  const netease = usePlugins((s) =>
+    s.plugins.some((plugin) => plugin.entryPath === NETEASE_PLUGIN && plugin.status === 'active')
+  )
 
   const [state, setState] = useState<LoadState>('idle')
   const [songs, setSongs] = useState<ServerSong[]>([])
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [current, setCurrent] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!active || !client || !query) return
+    const plugins = usePlugins.getState()
+    if (!plugins.loaded && !plugins.loading) void plugins.load().catch(() => undefined)
+  }, [active, client, query, attempt])
 
   useEffect(() => {
     if (!active) return
@@ -156,6 +167,8 @@ export function SearchPane({
               重试
             </button>
           </div>
+        ) : noResult && netease ? (
+          <p className="text-ink-3 text-label">服务器曲库没有找到相关歌曲或歌单</p>
         ) : noResult ? (
           <div className={STATE_BOX} aria-live="polite">
             <Icon name="i-search" />
@@ -208,6 +221,9 @@ export function SearchPane({
             ) : null}
           </div>
         )}
+        {active && client && query && netease ? (
+          <NeteaseSearchResults key={query + ':' + attempt} client={client} query={query} />
+        ) : null}
       </div>
     </div>
   )

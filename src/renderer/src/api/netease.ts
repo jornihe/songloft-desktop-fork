@@ -1,0 +1,49 @@
+import { ApiError, type ApiClient } from './client'
+import { getSong } from './endpoints'
+
+export const NETEASE_PLUGIN = 'daily-recommendation'
+const ROUTE = '/jsplugin/' + NETEASE_PLUGIN + '/netease'
+const LOGIN_REQUIRED = 'login_required'
+
+export interface NeteaseTrack {
+  id: number
+  title: string
+  artist: string
+  album: string
+  cover: string
+  duration: number
+}
+
+export async function searchNetease(client: ApiClient, keyword: string, signal: AbortSignal) {
+  const { songs } = await client.request<{ songs: NeteaseTrack[] }>(ROUTE + '/search', {
+    method: 'POST',
+    body: { keyword },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    serviceLoginError: LOGIN_REQUIRED
+  })
+  return songs
+}
+
+export async function prepareNeteaseTrack(
+  client: ApiClient,
+  track: NeteaseTrack,
+  signal: AbortSignal
+) {
+  const { songId } = await client.request<{ songId: number }>(ROUTE + '/play', {
+    method: 'POST',
+    body: { id: track.id, target: 'player', track },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    serviceLoginError: LOGIN_REQUIRED
+  })
+  signal.throwIfAborted()
+  if (!Number.isSafeInteger(songId) || songId <= 0) throw new Error('网易云歌曲暂时无法播放')
+  return getSong(client, songId)
+}
+
+export function neteaseErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiError) {
+    if (error.message === LOGIN_REQUIRED) return '请在「扩展 → 网易云音乐」中扫码登录'
+    if (error.message === 'full_stream_unavailable') return '当前账号无法完整播放这首歌'
+  }
+  return fallback
+}
