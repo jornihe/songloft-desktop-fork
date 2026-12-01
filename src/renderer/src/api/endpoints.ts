@@ -102,6 +102,7 @@ export function songQuery(query: SongQuery): Record<string, string | number | un
   if (query.album) out.album = query.album
   if (query.language) out.language = query.language
   if (query.style) out.style = query.style
+  if (query.region) out.region = query.region
   if (query.year) out.year = query.year
   if (query.decade) out.decade = query.decade
   // 'none' 有语义（显示全部），不能被 truthy 判断吞掉，所以单独处理

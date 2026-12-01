@@ -13,7 +13,8 @@
 export type SongType = 'local' | 'remote' | 'radio'
 
 /** 分面维度（`GET /api/v1/songs/facets` 的 field 取值） */
-export type FacetField = 'genre' | 'artist' | 'album' | 'language' | 'style' | 'year' | 'decade'
+export type FacetField =
+  'genre' | 'artist' | 'album' | 'language' | 'style' | 'year' | 'decade' | 'region'
 
 export const FACET_FIELDS: readonly FacetField[] = [
   'artist',
@@ -31,7 +32,8 @@ export const FACET_LABELS: Record<FacetField, string> = {
   language: '语种',
   style: '风格',
   year: '年份',
-  decade: '年代'
+  decade: '年代',
+  region: '地区'
 }
 
 export interface Song {
@@ -46,6 +48,7 @@ export interface Song {
   genre: string | null
   language: string | null
   style: string | null
+  region?: string | null
   duration: number
   file_path: string | null
   url: string | null
@@ -282,6 +285,7 @@ export interface SongQuery {
   album?: string
   language?: string
   style?: string
+  region?: string
   year?: number
   decade?: number
   /**

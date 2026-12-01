@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
-import type { PlaybackContext, SongSortField, Song as ServerSong } from '@shared/types'
+import type { PlaybackContext, SongQuery, SongSortField, Song as ServerSong } from '@shared/types'
 import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
 import { radioToRow } from '@/lib/song-row'
@@ -44,6 +44,13 @@ import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { PlaylistMetaModal } from './ui/PlaylistMetaModal'
 import { LibraryList } from './LibraryCore'
+import {
+  LIBRARY_CATEGORIES,
+  LibraryFacetIndex,
+  libraryFacetLabel,
+  localFacetValue,
+  type LibraryCategory
+} from './LibraryFacetIndex'
 import { PlaylistDetail } from './PlaylistDetail'
 import {
   DimBrowseView,
@@ -60,10 +67,6 @@ import { useDismissOnOutside } from '@/lib/use-dismiss-on-outside'
 import { markFresh, useStaleReload } from '@/lib/stale'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 import { SelectionBar } from './SelectionBar'
-
-/* 内容页壳：padding 统一由 .normal-body 的父规则给（pt 0 / pb 6px 圆角半高 / px 6.5），
-   这里不再重复声明，避免两层规则互相牵制 */
-const CONTENT = 'content on gap-3.5 flex-1 overflow-hidden relative'
 
 /** 列表页（曲库/我的收藏/最近播放）的内容壳：滚动层已上移到 App.tsx 的 page-keep，
  *  这里不再锁高度/裁剪 —— min-h-full 保证数据少时撑满一屏（页脚贴底），
@@ -327,17 +330,17 @@ const DIMS = [
   { id: 'style', label: '风格' }
 ] as const
 
-/** 分面维度 → facets API 的 field（lang 在 UI 里叫 lang，API 叫 language） */
-const DIM_FIELD = {
-  artist: 'artist',
-  album: 'album',
-  genre: 'genre',
-  lang: 'language',
-  style: 'style'
-} as const
+const LIBRARY_SOURCES = [
+  { id: 'all', label: '服务器全部', route: 'library', sub: 0 },
+  { id: 'local', label: '本地', route: 'local', sub: 0 },
+  { id: 'server', label: '服务器', route: 'library', sub: 1 },
+  { id: 'remote', label: '网络', route: 'library', sub: 2 },
+  { id: 'radio', label: '电台', route: 'radio', sub: 0 }
+] as const
 
 export function LibraryPane({ route, active = true }: { route: LibraryRoute; active?: boolean }) {
   const navigate = useUi((s) => s.navigate)
+  const paneRef = useRef<HTMLDivElement>(null)
   /*
    * 来源与目录都由路由决定（library/folders/radio/local 四条）：
    * · 选择器高亮、数据分派、Ctrl+A 口径读 `src`；
@@ -363,10 +366,26 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   const sortRef = useRef<HTMLDivElement>(null)
   const closeSort = useCallback(() => setSortOpen(false), [])
   useDismissOnOutside(sortRef, sortOpen, closeSort)
-  const [dimBrowse, setDimBrowse] = useState(false)
-  const [dim, setDim] = useState<string>('')
-  const [dimLast, setDimLast] = useState<string>('artist')
+  const [category, setCategory] = useState<LibraryCategory>('all')
   const [entry, setEntry] = useState('')
+  const facet = category === 'all' || category === 'tracks' ? null : category
+  const isFacetIndex = Boolean(facet && !entry && !isFolders && src !== 'radio')
+  const facetQuery: SongQuery =
+    !facet || !entry || isFolders
+      ? {}
+      : facet === 'decade'
+        ? { decade: Number(entry) }
+        : { [facet]: entry }
+  const openEntry = (value: string) => {
+    setEntry(value)
+    setSortIdx(0)
+    paneRef.current?.closest('.page-keep')?.scrollTo({ top: 0 })
+  }
+  const chooseCategory = (value: LibraryCategory) => {
+    if (isFolders) navigate({ name: 'library' })
+    setCategory(value)
+    openEntry('')
+  }
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({})
   // 行内红心读真实收藏集合（usePlaylists.favoriteIds；loadFavorites 在会话就绪后同步）
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
@@ -392,10 +411,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   useEffect(() => {
     if (prevSrc.current === src) return
     prevSrc.current = src
-    setSub(0)
     setEntry('')
-    setDim('')
-    setDimBrowse(false)
     setSortIdx(0)
     if (src !== 'server' && storedView === 'fold') showView('list')
   }, [src, storedView, showView])
@@ -457,11 +473,20 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     [sub]
   )
   const serverSort = SERVER_SORTS[Math.min(sortIdx, SERVER_SORTS.length - 1)]
+  const albumOrder = facet === 'album' && !!entry && !isFolders && sortIdx === 0
+  const serverQuery: SongQuery = {
+    ...facetQuery,
+    type: subType,
+    sort: albumOrder ? undefined : serverSort.field,
+    order: albumOrder ? undefined : serverSort.order,
+    exclude_playlist_labels: showHidden ? 'none' : undefined
+  }
+  const serverQueryKey = JSON.stringify(serverQuery)
 
   // 播放上下文：曲库按筛选条件区分（同一份筛选下播起来的算一趟，旧 renderer 同口径）
   const serverPlayCtx: PlaybackContext = useMemo(
-    () => ({ type: 'library', key: `server:${sub}:${sortIdx}:${showHidden}` }),
-    [sub, sortIdx, showHidden]
+    () => ({ type: 'library', key: `server:${serverQueryKey}` }),
+    [serverQueryKey]
   )
 
   // ★ items 存**原始 Song**（播放 / 入队要的是歌本身），显示行在下面派生
@@ -471,15 +496,12 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     ...serverInf
   } = useInfiniteRemote<ServerSong>({
     keyOf: (s) => s.id,
-    resetKey: `server:${sub}:${showHidden}:${sortIdx}:${auth.status}:${auth.baseUrl ?? ''}`,
+    resetKey: `server:${serverQueryKey}:${src}:${isFacetIndex}:${auth.status}:${auth.baseUrl ?? ''}`,
     fetch: (offset, limit) => {
-      if (!client) return Promise.resolve({ items: [], total: 0 })
+      if (!client || src !== 'server' || isFacetIndex)
+        return Promise.resolve({ items: [], total: 0 })
       return getSongs(client, {
-        type: subType,
-        sort: serverSort.field,
-        order: serverSort.order,
-        // 显示隐藏 = 不排除 hidden 歌单里的歌；默认由后端排除
-        exclude_playlist_labels: showHidden ? 'none' : undefined,
+        ...serverQuery,
         limit,
         offset
       }).then((res) => {
@@ -542,30 +564,31 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     if (libraryRevision > 0) refreshServer()
   }, [libraryRevision, refreshServer])
 
-  // 分面芯片计数：每个维度一个 limit=1 的 facets 轻请求拿 total（= 不同取值数）。
-  // 只在分面浏览开着时拉；到货前芯片先用已加载页的 dimCount 顶着（渐进增强）
-  const [dimTotals, setDimTotals] = useState<Partial<Record<string, number>>>({})
+  // 「全部」概览使用整个来源的聚合值，不从当前已加载的曲目推算。
+  const [catalogTotals, setCatalogTotals] = useState<Record<string, number>>({})
   useEffect(() => {
-    if (!client || !dimBrowse) return
+    if (!client || src !== 'server' || category !== 'all' || isFolders || !active) return
     let alive = true
+    setCatalogTotals({})
     const exclude = showHidden ? 'none' : undefined
+    const fields = ['album', 'artist', 'decade', 'genre'] as const
     Promise.all(
-      DIMS.map((d) =>
-        getFacets(client, DIM_FIELD[d.id], {
+      fields.map((field) =>
+        getFacets(client, field, {
           limit: 1,
           type: subType,
           exclude_playlist_labels: exclude
         })
-          .then((r) => [d.id, r.total] as const)
-          .catch(() => [d.id, 0] as const)
+          .then((r) => ({ [field]: r.total }))
+          .catch(() => ({}))
       )
     ).then((pairs) => {
-      if (alive) setDimTotals(Object.fromEntries(pairs))
+      if (alive) setCatalogTotals(Object.assign({}, ...pairs))
     })
     return () => {
       alive = false
     }
-  }, [client, dimBrowse, showHidden, subType, libraryRevision, refreshTick])
+  }, [active, client, src, category, isFolders, showHidden, subType, libraryRevision, refreshTick])
 
   // ── 各 tab 的行集 ────────────────────────────────────────────────────────
   // 本地：本机文件收件箱（双击关联 / 「打开文件」/ 收件线带来的路径都收在这）
@@ -575,18 +598,34 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   // 服务器：显示行从原始 Song 派生（useSongRows 顺带 overlay 补齐结果 + 后台补齐）；
   // 播放/入队用 serverInf.items 里的原始歌
   const serverRows = useSongRows(serverInf.items)
-  const localBase = src === 'local' ? localRows : []
-  const localEmpty = src === 'local' && !localBase.length
+  const scopedLocalFiles = useMemo(
+    () =>
+      facet && entry
+        ? localFiles.filter((song) => localFacetValue(song, facet) === entry)
+        : localFiles,
+    [facet, entry, localFiles]
+  )
+  const localBase = useMemo(() => {
+    if (src !== 'local') return []
+    if (scopedLocalFiles === localFiles) return localRows
+    const ids = new Set(scopedLocalFiles.map((song) => String(song.id)))
+    return localRows.filter((row) => ids.has(row.id))
+  }, [src, localRows, localFiles, scopedLocalFiles])
+  const localEmpty = src === 'local' && !localFiles.length
   const subFiltered = src === 'server' ? serverRows : localBase
   // 「隐藏歌曲」的筛选与计数只有一份实现（见 lib/row-visibility），别再就地 filter 两遍
   const { visible, hidden: hiddenCount } = splitHidden(subFiltered, showHidden)
   const sortKind: 'radio' | 'server' = src === 'radio' ? 'radio' : 'server'
-  const sortDefs = SORT_SETS[sortKind]
+  const sortDefs =
+    facet === 'album' && !!entry && src === 'server' && !isFolders
+      ? ([['曲序', '按专辑原始顺序'], ...SORT_SETS.server.slice(1)] as const)
+      : SORT_SETS[sortKind]
   // 非服务器源（本地收件箱）客户端排序；服务器源已经是服务端排序，不再重排
   const sortedMock = src === 'server' ? [] : sortSongs(visible, sortIdx)
-  const songs = src === 'server' ? serverRows : sortedMock
   // 无限滚动分页：服务器走远端真分页，mock 数据源切片展示；数据源/子标签/隐藏切换重置
-  const mockInf = useInfinite(sortedMock, { resetKey: `${src}:${sub}:${showHidden}` })
+  const mockInf = useInfinite(sortedMock, {
+    resetKey: `${src}:${sub}:${showHidden}:${category}:${entry}`
+  })
   const inf = src === 'server' ? serverInf : mockInf
   // LibraryList 吃显示行：服务器源 = 派生行（已加载即全部），mock 源 = 内存切片
   const listRows: Song[] = src === 'server' ? serverRows : mockInf.items
@@ -612,7 +651,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
    * 进出 fold / 切目录都清）。服务器源的排序是服务端重查（行整个换掉）要清；
    * 本地排序是纯重排，id 语义仍成立，不清。
    */
-  const selScopeKey = `${src}:${sub}:${showHidden}:${
+  const selScopeKey = `${src}:${sub}:${showHidden}:${category}:${entry}:${
     view === 'fold' ? 'fold:' + path.join('/') : 'flat'
   }:${src === 'server' ? sortIdx : ''}:${auth.status}:${auth.baseUrl ?? ''}`
   useEffect(clearSel, [selScopeKey, clearSel])
@@ -653,7 +692,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
    * 先把余下分页拉完，推导再从完整数据里圈当前文件夹）。
    */
   useSelectAllShortcut({
-    active: active && (src === 'local' || (src === 'server' && !!client && !(dimBrowse && dim))),
+    active: active && !isFacetIndex && (src === 'local' || (src === 'server' && !!client)),
     loaded: foldScoped ? folderRows.length : inf.loaded,
     // fold 的 total 也给目录歌数：全加载完（serverInf.done）时 loaded >= total 成立，
     // 不会多问一次「再按一次」；还有页没拉完时靠 hasMore 走两段式
@@ -746,41 +785,47 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   const sNet = counts ? counts[2] : 0
   const totals = [counts ? counts[0] : 0, sLoc, sNet]
   const hiddenTail = hiddenSongsTail(hiddenCount, showHidden)
+  const serverSource = sub === 0 ? '服务器全部' : sub === 1 ? '服务器文件' : '网络音源'
 
-  const subTxt =
-    src === 'local'
-      ? '本地 · 已加载 ' +
-        inf.loaded +
-        ' / ' +
-        inf.total +
-        ' 首' +
-        (localSize ? ' · ' + localSize : '') +
-        ' · 只读本机文件系统，不上传'
-      : src === 'radio'
-        ? '电台 · ' + stations.length + ' 个电台 · 只保存流地址（HLS / AAC / MP3）· 不需要节目单'
-        : !client
-          ? '服务器 · 未连接'
-          : sub === 0
-            ? '服务器 · 全部 ' +
-              totals[0] +
-              ' 首（本地 ' +
-              sLoc +
-              ' · 网络 ' +
-              sNet +
-              '）· 已加载 ' +
-              inf.loaded +
-              (inf.loading ? ' · 正在加载…' : '')
-            : sub === 1
-              ? '服务器 · 本地 ' +
+  const subTxt = isFacetIndex
+    ? src === 'local'
+      ? '本地文件'
+      : serverSource
+    : facet && entry && !isFolders && src !== 'radio'
+      ? `${src === 'local' ? '本地文件' : serverSource} · ${inf.total} 首`
+      : src === 'local'
+        ? '本地 · 已加载 ' +
+          inf.loaded +
+          ' / ' +
+          inf.total +
+          ' 首' +
+          (localSize ? ' · ' + localSize : '') +
+          ' · 只读本机文件系统，不上传'
+        : src === 'radio'
+          ? '电台 · ' + stations.length + ' 个电台 · 只保存流地址（HLS / AAC / MP3）· 不需要节目单'
+          : !client
+            ? '服务器 · 未连接'
+            : sub === 0
+              ? '服务器 · 全部 ' +
+                totals[0] +
+                ' 首（本地 ' +
                 sLoc +
-                ' 首 · 已加载 ' +
-                inf.loaded +
-                ' · 服务器磁盘上的音频文件，离线可播'
-              : '服务器 · 网络 ' +
+                ' · 网络 ' +
                 sNet +
-                ' 首 · 已加载 ' +
+                '）· 已加载 ' +
                 inf.loaded +
-                ' · 由插件抓取的音源，离线后不可播放'
+                (inf.loading ? ' · 正在加载…' : '')
+              : sub === 1
+                ? '服务器 · 本地 ' +
+                  sLoc +
+                  ' 首 · 已加载 ' +
+                  inf.loaded +
+                  ' · 服务器磁盘上的音频文件，离线可播'
+                : '服务器 · 网络 ' +
+                  sNet +
+                  ' 首 · 已加载 ' +
+                  inf.loaded +
+                  ' · 由插件抓取的音源，离线后不可播放'
 
   const songById = (id: string) =>
     localRows.find((s) => s.id === id) || serverRows.find((s) => s.id === id) || null
@@ -851,6 +896,14 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     if (local) return local
     return serverInf.items.find((s) => String(s.id) === id) ?? null
   }
+  const playLocalScope = (id?: string) => {
+    const index =
+      id === undefined ? 0 : scopedLocalFiles.findIndex((song) => String(song.id) === id)
+    if (index < 0 || !scopedLocalFiles.length) return
+    if (id) select(id)
+    if (scopedLocalFiles === localFiles) playLocalFileAt(index)
+    else playAt(scopedLocalFiles, index, { type: 'library', key: `local:${category}:${entry}` })
+  }
   // 行双击起播（服务器/本地两个 tab；列表视图、缩略图与分面二级共用）
   const playRow = (id: string) => {
     if (src === 'server') {
@@ -860,10 +913,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
       playAt(serverInf.items, idx, serverPlayCtx)
       return
     }
-    const idx = localFiles.findIndex((s) => String(s.id) === id)
-    if (idx < 0) return
-    select(id)
-    playLocalFileAt(idx)
+    playLocalScope(id)
   }
   // 播放全部（服务器）：先以已加载页起播，余下分页 loadAll 后台续拉、按 id 去重接进队尾
   //（用户按的是「播放」，不该等整份列表就位；首屏未回时由续拉的第一页起播）
@@ -899,9 +949,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         select(o.id)
         playAt(serverInf.items, idx, serverPlayCtx)
       } else {
-        const idx = localFiles.findIndex((s) => String(s.id) === o.id)
-        select(o.id)
-        playLocalFileAt(idx)
+        playLocalScope(o.id)
       }
       return
     }
@@ -922,18 +970,11 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
       return
     }
     if (k === 'artist' || k === 'album') {
-      /* 跳到分面浏览的对应维度并按名称筛出该条目的歌：DimBrowseView 按
-         dimKey(s, dim) === entry 过滤，entry 就是行上的歌手 / 专辑原串 —— 菜单里
-         解析出的名字直接当筛选条件生效，与条目列表同一把键（dimKey），必然命中。
-         fold 视图没有分面浏览：程序性改显回列表（show 不落盘，保住 fold 记忆）。
-         本地 / 电台源没有分面浏览，维持原 toast 口径 */
       const name = k === 'artist' ? o.r : o.b
-      if (src === 'server' && name) {
-        if (view === 'fold') showView('list')
-        setDimBrowse(true)
-        setDim(k)
-        setDimLast(k)
-        setEntry(name)
+      if (src !== 'radio' && name) {
+        if (isFolders) navigate({ name: 'library' })
+        setCategory(k)
+        openEntry(name)
       } else {
         notify((k === 'artist' ? '查看歌手：' : '查看专辑：') + name)
       }
@@ -952,8 +993,8 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         } else {
           notify('列表是空的')
         }
-      } else if (localFiles.length) {
-        playLocalFileAt(0)
+      } else if (scopedLocalFiles.length) {
+        playLocalScope()
       } else {
         notify('列表是空的')
       }
@@ -985,7 +1026,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   }
 
   return (
-    <div className={LIST_CONTENT} data-pane="library">
+    <div ref={paneRef} className={LIST_CONTENT} data-pane="library">
       <div className={PAGE_SCROLL}>
         <div className={VHEAD}>
           <div>
@@ -993,58 +1034,73 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
             <div className={V_SUB}>{subTxt}</div>
           </div>
           <div className="vh-acts [&_.vsw]:ml-0 items-center flex flex-none gap-2">
-            {acts.map((a) => (
-              <button
-                key={a.text}
-                className={
-                  (a.solid ? 'btn-solid' : 'btn-soft') + (a.solid && localEmpty ? ' is-off' : '')
-                }
-                onClick={() => actClick(a.text)}
-              >
-                {a.icon ? <Icon name={a.icon} /> : null}
-                {a.text}
-              </button>
-            ))}
+            {acts
+              .filter((action) => !isFacetIndex || action.text !== '播放全部')
+              .map((a) => (
+                <button
+                  key={a.text}
+                  className={
+                    (a.solid ? 'btn-solid' : 'btn-soft') + (a.solid && localEmpty ? ' is-off' : '')
+                  }
+                  onClick={() => actClick(a.text)}
+                >
+                  {a.icon ? <Icon name={a.icon} /> : null}
+                  {a.text}
+                </button>
+              ))}
           </div>
         </div>
 
-        <div className="lib-bar items-center flex flex-none gap-2 min-h-6">
-          {authed ? (
-            <div className={`lib-src ${SEG}`}>
-              {(['local', 'radio', 'server'] as const).map((v) => (
+        {src !== 'radio' ? (
+          <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="曲库浏览">
+            <span className="text-ink-3 text-label">浏览</span>
+            <div className={`${SEG} flex-wrap`}>
+              {LIBRARY_CATEGORIES.map(({ id, label }) => (
                 <button
-                  key={v}
-                  className={src === v ? 'active' : ''}
-                  onClick={() =>
-                    // 来源切换 = 换一条路由：筛选/排序的清空由上面的 src 变化 effect 统一做
-                    navigate(v === 'server' ? { name: 'library' } : { name: v })
-                  }
+                  key={id}
+                  className={!isFolders && category === id ? 'active' : ''}
+                  aria-pressed={!isFolders && category === id}
+                  onClick={() => chooseCategory(id)}
                 >
-                  {v === 'local' ? '本地' : v === 'radio' ? '电台' : '服务器'}
+                  {label}
                 </button>
               ))}
             </div>
-          ) : null}
-          {src === 'server' ? (
-            <div className={LIB_SUB}>
-              {['全部', '本地', '网络'].map((label, i) => (
-                <button
-                  key={label}
-                  className={sub === i ? 'on' : ''}
-                  onClick={() => {
-                    setSub(i)
-                    setEntry('')
-                  }}
-                >
-                  {label}
-                  <b>{totals[i]}</b>
-                </button>
-              ))}
+          </div>
+        ) : null}
+
+        <div className="lib-bar items-center flex flex-none flex-wrap gap-2 min-h-6">
+          {authed ? (
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="音源">
+              <span className="text-ink-3 text-label">来源</span>
+              <div className={`lib-src ${SEG} flex-wrap`}>
+                {LIBRARY_SOURCES.map((source) => {
+                  const selected =
+                    source.route === 'library'
+                      ? src === 'server' && sub === source.sub
+                      : src === source.route
+                  return (
+                    <button
+                      key={source.id}
+                      className={selected ? 'active' : ''}
+                      aria-pressed={selected}
+                      title={source.id === 'local' ? '这台电脑打开的音频文件' : undefined}
+                      onClick={() => {
+                        setSub(source.sub)
+                        navigate({ name: source.route })
+                        openEntry('')
+                      }}
+                    >
+                      {source.label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           ) : null}
 
           <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
-            {!localEmpty ? (
+            {!localEmpty && !isFacetIndex ? (
               <div
                 ref={sortRef}
                 className={`sortdd [&.open_#lib-sort]:bg-surface-2 [&.open_#lib-sort]:text-ink [&.open_#lib-sort_.caret]:[transform:rotate(180deg)] [&.open_#lib-sort_.icon]:text-accent [&.open_.dd-menu]:opacity-100 [&.open_.dd-menu]:pointer-events-auto [&.open_.dd-menu]:[transform:none] [&.open_.dd-menu]:visible flex-none relative${sortOpen ? ' open' : ''}`}
@@ -1110,25 +1166,6 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                 </button>
               </Tooltip>
             ) : null}
-            {src === 'server' && view !== 'fold' ? (
-              <Tooltip content="按分类浏览">
-                <button
-                  className={`${LIB_LNK} icobtn${dimBrowse ? ' on' : ''}`}
-                  onClick={() => {
-                    if (dimBrowse) {
-                      setDimBrowse(false)
-                      setDim('')
-                    } else {
-                      setDimBrowse(true)
-                      setDim(dimLast || 'artist')
-                    }
-                    setEntry('')
-                  }}
-                >
-                  <Icon name="i-tag" />
-                </button>
-              </Tooltip>
-            ) : null}
             {src === 'server' ? (
               <Tooltip content={showHidden ? '已显示隐藏歌曲（点击恢复隐藏）' : '显示隐藏歌曲'}>
                 <button
@@ -1184,30 +1221,27 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
           </div>
         </div>
 
-        {dimBrowse && src === 'server' && view !== 'fold' ? (
-          <div className="dims dims-has-on">
-            {DIMS.map((d) => (
-              <button
-                key={d.id}
-                data-dim={d.id}
-                className={`${CHIP}${dim === d.id ? ' on' : ''}`}
-                onClick={() => {
-                  if (dim === d.id) {
-                    setDimBrowse(false)
-                    setDim('')
-                    setDimLast(d.id)
-                  } else {
-                    setDim(d.id)
-                    setDimBrowse(true)
-                    setDimLast(d.id)
-                  }
-                  setEntry('')
-                }}
-              >
-                {d.label}
-                <em>{dimTotals[d.id] ?? dimCount(songs, d.id)}</em>
-              </button>
-            ))}
+        {category === 'all' &&
+        src === 'server' &&
+        !isFolders &&
+        Object.keys(catalogTotals).length ? (
+          <div className="flex flex-wrap gap-2" aria-label="曲库概览">
+            {LIBRARY_CATEGORIES.map(({ id, label }) =>
+              catalogTotals[id] === undefined ? null : (
+                <button key={id} className="btn-soft" onClick={() => chooseCategory(id)}>
+                  {label} {catalogTotals[id]}
+                </button>
+              )
+            )}
+          </div>
+        ) : null}
+        {facet && entry && !isFolders && src !== 'radio' ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button className="btn-soft" onClick={() => openEntry('')}>
+              <Icon name="i-chev-down" className="rotate-90" />
+              {LIBRARY_CATEGORIES.find((item) => item.id === facet)?.label}
+            </button>
+            <h2 className="text-ink text-title font-semibold">{libraryFacetLabel(facet, entry)}</h2>
           </div>
         ) : null}
 
@@ -1260,6 +1294,18 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
               <b>未连接服务器</b>
               <span>连接服务器后，这里显示服务器曲库</span>
             </div>
+          ) : facet && isFacetIndex ? (
+            <LibraryFacetIndex
+              key={`${src}:${sub}:${facet}`}
+              client={src === 'server' ? client : null}
+              field={facet}
+              localSongs={src === 'local' ? localFiles : []}
+              songType={subType}
+              excludeLabels={showHidden ? 'none' : undefined}
+              revision={`${libraryRevision}:${refreshTick}`}
+              view={view === 'grid' ? 'grid' : 'list'}
+              onEntry={openEntry}
+            />
           ) : src === 'server' && serverInf.loading && !serverInf.total ? (
             <div className={LIB_EMPTY}>
               <Icon name="i-disc" />
@@ -1282,19 +1328,6 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
               <b>曲库是空的</b>
               <span>在服务器上扫描音乐后，这里就会出现歌曲</span>
             </div>
-          ) : dimBrowse && src === 'server' && dim ? (
-            <DimBrowseView
-              songs={songs}
-              dim={dim}
-              entry={entry}
-              view={view === 'grid' ? 'grid' : 'list'}
-              sortLabel={sortDefs[sortIdx][0]}
-              showHidden={showHidden}
-              current={current}
-              onEntry={setEntry}
-              onSelect={select}
-              onPlay={playRow}
-            />
           ) : (
             <>
               <LibraryList
@@ -1764,7 +1797,7 @@ export function PlaylistsPane({
   return (
     <div
       ref={paneRef}
-      className={CONTENT}
+      className={LIST_CONTENT}
       data-pane="playlists"
       data-phid={showHidden ? 'show' : 'hide'}
     >
@@ -1848,7 +1881,7 @@ export function PlaylistsPane({
           <span>点右上角「新建歌单」，或在曲库里把歌收进收藏</span>
         </div>
       ) : (
-        <div className="pl-grid grid grid-cols-[repeat(auto-fill,160px)] gap-x-2.5 gap-y-2 min-h-0 overflow-hidden">
+        <div className="pl-grid grid grid-cols-[repeat(auto-fill,160px)] gap-x-2.5 gap-y-2">
           {cards.map((p) => (
             <div
               key={p.key}

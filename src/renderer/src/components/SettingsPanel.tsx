@@ -147,14 +147,8 @@ function ServiceTag() {
   return <i className="sr-tag">服务端</i>
 }
 
-/** 吸顶的分区标题：当前子分类名（now）显示在行右端，随滚动联动变化 */
-function SecTitle({ label, now }: { label: string; now?: string }) {
-  return (
-    <h4>
-      {label}
-      {now ? <span className="sec-now">{now}</span> : null}
-    </h4>
-  )
+function SecTitle({ label }: { label: string }) {
+  return <h4>{label}</h4>
 }
 
 function Row({
@@ -1320,8 +1314,6 @@ export function SettingsPane({
   const [dupMenu, setDupMenu] = useState<{ x: number; y: number } | null>(null)
   const dupCaretRef = useRef<HTMLButtonElement | null>(null)
   const mainRef = useRef<HTMLDivElement | null>(null)
-  const crumbRef = useRef<HTMLDivElement | null>(null)
-  const [showCrumb, setShowCrumb] = useState(false)
 
   // 配置从磁盘载入或被别的窗口改过之后，同步草稿基线（用户正在编辑的输入不受影响）
   useEffect(() => {
@@ -1971,58 +1963,43 @@ export function SettingsPane({
       )
     }
 
-  // 吸顶标题行右端的「当前子分类」：spy 的 activeSub 反查 label，仅当前分区显示
-  const secNow = (id: string) => {
-    if (active !== id) return undefined
-    const n = NAV.find((x) => x.id === id)
-    if (!n || !('sub' in n)) return undefined
-    return n.sub.find((s) => s.id === activeSub)?.label
-  }
-
   const activeNav = NAV.find((n) => n.id === active)
-  const crumbSub = secNow(active)
 
   const sectionInset = (sc: HTMLElement) =>
     (Number.parseFloat(getComputedStyle(sc).scrollPaddingTop) || 0) * sc.currentCSSZoom
-  const subheadingInset = () => crumbRef.current?.getBoundingClientRect().height ?? 0
 
   const go = (id: string) => {
     const sc = mainRef.current
     const el = document.getElementById(id)
     if (!sc || !el) return
-    const inset = id.startsWith('sec-') ? sectionInset(sc) : subheadingInset()
-    const offset = el.getBoundingClientRect().top - sc.getBoundingClientRect().top - inset
+    const offset =
+      el.getBoundingClientRect().top - sc.getBoundingClientRect().top - sectionInset(sc)
     // 矩形用视口像素，scrollTop 用布局像素。设置页支持独立界面缩放。
     sc.scrollTo({ top: sc.scrollTop + offset / sc.currentCSSZoom, behavior: 'instant' })
     spy()
   }
 
-  // 高亮和吸顶标题都根据同一个分区更新；1px 容差处理非整数缩放的滚动取整。
+  // 选中项使用和跳转相同的定位线；1px 容差处理非整数缩放。
   const spy = () => {
     const sc = mainRef.current
     if (!sc?.clientHeight) return
     const mainTop = sc.getBoundingClientRect().top
     const sectionProbe = mainTop + sectionInset(sc) + 1
     let current: (typeof NAV)[number] = NAV[0]
-    let sectionTop = mainTop
     for (const n of NAV) {
       const top = document.getElementById(n.id)?.getBoundingClientRect().top
       if (top === undefined || top > sectionProbe) continue
       current = n
-      sectionTop = top
     }
-    const stuck = sectionTop < mainTop - 1
-    const probe = mainTop + subheadingInset() + 1
     let sub = ''
     if ('sub' in current) {
       for (const s of current.sub) {
         const el = document.getElementById(s.id)
-        if (el && el.getBoundingClientRect().top <= probe) sub = s.id
+        if (el && el.getBoundingClientRect().top <= sectionProbe) sub = s.id
       }
     }
     setActive(current.id)
     setActiveSub(sub)
-    setShowCrumb(stuck)
   }
 
   // 用 ref 转发右栏的滚动事件，避免每次 render 都重挂监听。
@@ -2125,22 +2102,8 @@ export function SettingsPane({
 
         <div
           ref={mainRef}
-          className="set-main lib-outer border-line border-l [&_h4]:text-ink [&_h4]:text-title [&_h4]:font-bold [&_h4]:tracking-[.2px] min-w-0 flex-1 overflow-x-hidden overflow-y-auto pl-4 pr-1.5 pb-0.5 pt-[18px] scroll-pt-[18px]"
+          className="set-main lib-outer border-line border-l [&_h4]:text-ink [&_h4]:text-title [&_h4]:font-bold [&_h4]:tracking-[.2px] min-w-0 flex-1 overflow-x-hidden overflow-y-auto pl-4 pr-1.5 pb-0.5"
         >
-          {/* 吸顶面包屑放在右栏滚动内容顶部；
-              aria-hidden：分区与子分类信息左栏导航高亮已有，读屏不必念两遍 */}
-          <div ref={crumbRef} className="set-bar" data-visible={showCrumb} aria-hidden="true">
-            <span className="crumb">{activeNav?.label}</span>
-            {crumbSub ? (
-              <>
-                <span className="crumb-sep">›</span>
-                <span className="crumb-cur">{crumbSub}</span>
-              </>
-            ) : null}
-          </div>
-
-          {/* 横向滚动兜底层：只包各分区，.set-bar 留在它外面 —— 这一层在窄窗才
-              开 overflow-x，避免影响面包屑吸顶。 */}
           <div className="set-xscroll">
             <section id="sec-general" className="set-pane on mb-8" aria-label="常规">
               <SecTitle label="常规" />
@@ -2610,7 +2573,7 @@ export function SettingsPane({
 
             {loggedIn ? (
               <section id="sec-library" className="set-pane on mb-8" aria-label="音乐库">
-                <SecTitle label="音乐库" now={secNow('sec-library')} />
+                <SecTitle label="音乐库" />
                 <div id="lib-scan" className="set-sec">
                   <div className="sec-head">
                     <h5>扫描</h5>
@@ -3045,7 +3008,7 @@ export function SettingsPane({
             ) : null}
 
             <section id="sec-cache" className="set-pane on mb-8" aria-label="缓存">
-              <SecTitle label="缓存" now={secNow('sec-cache')} />
+              <SecTitle label="缓存" />
               {loggedIn ? (
                 <div id="cache-server" className="set-sec">
                   <div className="sec-head">
@@ -3323,7 +3286,7 @@ export function SettingsPane({
             </section>
 
             <section id="sec-network" className="set-pane on mb-8" aria-label="网络">
-              <SecTitle label="网络" now={secNow('sec-network')} />
+              <SecTitle label="网络" />
               {loggedIn ? (
                 <div id="net-proxy" className="set-sec">
                   <div className="sec-head">
@@ -3416,7 +3379,7 @@ export function SettingsPane({
             </section>
 
             <section id="sec-about" className="set-pane on" aria-label="关于">
-              <SecTitle label="关于" now={secNow('sec-about')} />
+              <SecTitle label="关于" />
               <div id="about-version" className="set-sec">
                 <div className="sec-head">
                   <h5>版本与更新</h5>

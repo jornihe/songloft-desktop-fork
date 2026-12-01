@@ -6,8 +6,7 @@
  * 1. **`rows` 是「渲染出来的行」不是「总数」**：长列表走 useRowWindow，只挂视口附近
  *    几十行；总数看页头 `.vh-sub`（「服务器 · 全部 43 首（本地 41 · 网络 2）」）。
  *    想断言「真的到底了」要先滚到底把剩余分页拉完，再看表尾文字。
- * 2. **分类浏览吃的是「已加载」的那批歌**：一页 30 首时，流派「摇滚」只统计到这 30 首
- *    里的几首；要先 load-all，12 首这个数字才成立（mock 全库的摇滚是 12 首）。
+ * 2. 曲库分类由服务器在当前来源的全量数据上聚合，与已加载的歌曲页数无关。
  */
 
 import { atLeast, containsAll, equals, exactly } from '../lib/assert.mjs'
@@ -27,9 +26,10 @@ export default {
         pageTitle: exactly('曲库'),
         pageSubtitle: containsAll('服务器', '全部 43 首', '本地 41', '网络 2'),
         rows: atLeast(20),
-        libSrc: exactly('服务器'),
-        libSub: exactly('全部'),
-        libSubLabels: equals('全部', '本地', '网络')
+        libSrc: exactly('服务器全部'),
+        libBrowse: exactly('全部'),
+        libSourceLabels: equals('服务器全部', '本地', '服务器', '网络', '电台'),
+        libBrowseLabels: equals('全部', '单曲', '专辑', '艺术家', '年代', '曲风', '地区')
       }
     },
     {
@@ -44,32 +44,32 @@ export default {
     },
     {
       id: 'type-local',
-      title: '类型切「本地」（41 首）',
-      run: "window.__t.click('.lib-sub button', '本地')",
+      title: '来源切「服务器」（41 首）',
+      run: "window.__t.click('.lib-src button[aria-pressed]', '服务器')",
       expect: {
         pageSubtitle: containsAll('本地 41 首'),
         rows: atLeast(20),
-        libSub: exactly('本地')
+        libSrc: exactly('服务器')
       }
     },
     {
       id: 'type-network',
       title: '类型切「网络」（2 首）',
-      run: "window.__t.click('.lib-sub button', '网络')",
+      run: "window.__t.click('.lib-src button', '网络')",
       expect: {
         rows: exactly(2),
         pageSubtitle: containsAll('网络 2 首'),
-        libSub: exactly('网络')
+        libSrc: exactly('网络')
       }
     },
     {
       id: 'type-all',
       title: '类型切回「全部」',
-      run: "window.__t.click('.lib-sub button', '全部')",
+      run: "window.__t.click('.lib-src button', '服务器全部')",
       expect: {
         pageSubtitle: containsAll('全部 43 首'),
         rows: atLeast(20),
-        libSub: exactly('全部')
+        libSrc: exactly('服务器全部')
       }
     },
     {
@@ -94,54 +94,44 @@ export default {
       expect: { sortLabel: exactly('加入时间'), rows: atLeast(20) }
     },
     {
-      id: 'load-all-before-browse',
-      title: '再拉完一遍（分类浏览只吃已加载的歌）',
-      run: LOAD_ALL,
-      timeoutMs: 15000,
-      expect: { pageSubtitle: containsAll('已加载 43') }
-    },
-    {
       id: 'browse-open',
-      title: '打开分类浏览（歌手维 5 个条目）',
-      run: "window.__t.clickIcon('i-tag')",
+      title: '直接浏览所有艺术家分面',
+      run: "window.__t.click('[aria-label=曲库浏览] button', '艺术家')",
       expect: {
-        dimChips: equals('歌手', '专辑', '流派', '语种', '风格'),
-        rows: exactly(5),
+        libBrowse: exactly('艺术家'),
         dimEntryNames: containsAll('陈屿', '野岸乐队')
       }
     },
     {
       id: 'browse-genre',
       title: '切到流派维（条目名换成流派）',
-      run: "window.__t.click('.dims .chip', '流派')",
+      run: "window.__t.click('[aria-label=曲库浏览] button', '曲风')",
       expect: {
-        rows: exactly(5),
         dimEntryNames: containsAll('摇滚', '爵士')
       }
     },
     {
       id: 'genre-filter',
       title: '点流派「摇滚」→ 12 首 + 面包屑',
-      run: "window.__t.click('.lt-row', '摇滚')",
+      run: "window.__t.click('[data-dentry]', '摇滚')",
       expect: {
         rows: exactly(12),
-        crumbs: containsAll('流派', '摇滚'),
-        fnavMeta: containsAll('12 首'),
+        pageSubtitle: containsAll('12 首'),
         pageTitle: exactly('曲库')
       }
     },
     {
       id: 'genre-back',
-      title: '面包屑退回流派条目列表',
-      run: "window.__t.click('.crumbs button', '流派')",
-      expect: { rows: exactly(5), dimEntryNames: containsAll('摇滚') }
+      title: '退回曲风条目列表',
+      run: "window.__t.click('[aria-label=曲库浏览] button', '曲风')",
+      expect: { dimEntryNames: containsAll('摇滚') }
     },
     {
       id: 'browse-close',
       title: '关掉分类浏览，回到全库视图',
-      run: "window.__t.click('.dims .chip', '流派')",
+      run: "window.__t.click('[aria-label=曲库浏览] button', '全部')",
       expect: {
-        dimChips: equals(),
+        libBrowse: exactly('全部'),
         pageSubtitle: containsAll('全部 43 首'),
         rows: atLeast(20)
       }

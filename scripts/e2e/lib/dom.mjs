@@ -285,16 +285,16 @@ window.__t = (() => {
 
         /* 曲库工具条 */
         libSrc: txt(first('.lib-src button.active')),
-        /* 「全部43」里的 43 是 <b> 角标：只取按钮自己的第一段文字 */
-        libSub: head(first('.lib-sub button.on')),
-        libSubLabels: vis('.lib-sub button').map(head),
+        libSourceLabels: texts('.lib-src button'),
+        libBrowse: txt(first('[aria-label="曲库浏览"] button.active')),
+        libBrowseLabels: texts('[aria-label="曲库浏览"] button'),
         sortLabel: txt(first('.sortdd button > span')),
         dimChips: vis('.dims .chip').map(head),
         /*
          * 分面索引默认是**列表**（DROW = .lt-row + 尾巴），条目名在 .d-t 里；
          * 缩略图视图才有 .gs-card。两者都收一份，断言按当前视图选。
          */
-        dimEntryNames: texts('.lt-row .d-t'),
+        dimEntryNames: vis('[data-dentry]').map(el => el.dataset.dentry),
         dimCards: vis('.gs-card').length,
         /* 三颗看法钮的容器类名是 .vsw（不是 .lib-vsw，别照常量名猜） */
         viewButtons: vis('.vsw button').length,

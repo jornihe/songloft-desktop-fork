@@ -1393,60 +1393,12 @@
     padding-top: 2px;
   }
 
-  /* ---- 分类标题与吸顶面包屑 ----
-     大标题回归普通文档流（不再自带 sticky）：页面滚动时标题跟着滚走，吸顶交给
-     .set-bar 面包屑条——分区顶越过内容区顶才显示。
-     面包屑吸附在右侧滚动区 .set-main 顶部；
-     高度 30px。内容是「主分类 › 当前子分类」（子分类取 spy 的 activeSub，仅当确实
-     属于吸住的分区时显示）；底色不透明（surface）盖住滚过的行，底部细线与行分隔线同一根。
-     注：sec-head（子分类标题）不做吸顶——子分区矮时没粘滞空间，行为不可靠。 */
   .set-main h4 {
     padding-bottom: 16px;
   }
-  .sec-now {
-    color: var(--color-ink-3);
-    float: right;
-    font-size: 10px;
-    font-weight: 400;
-    letter-spacing: 0;
-  }
-  /* 面包屑覆盖滚动内容，不改变锚点位置。左右负边距抵消内容列的内边距。 */
-  .set-bar {
-    align-items: center;
-    background: var(--color-surface);
-    border-bottom: 1px solid var(--color-line);
-    display: flex;
-    height: 30px;
-    margin: 0 -6px -30px -16px;
-    padding: 0 16px;
-    position: sticky;
-    top: 0;
-    width: calc(100% + 22px);
-    z-index: 30;
-  }
-  .set-bar[data-visible='false'] {
-    visibility: hidden;
-  }
-  /* 保证滚动到底时，最后一个子锚点也能停在面包屑下方。 */
+  /* 最后一个子项也能滚到与其他标题同一条定位线。 */
   #sec-about > .set-sec:last-child {
-    min-height: calc(var(--settings-viewport-height, 0px) - 30px);
-  }
-  .set-bar .crumb {
-    color: var(--color-ink);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.2px;
-  }
-  .set-bar .crumb-sep {
-    color: var(--color-ink-3);
-    font-size: 10px;
-    margin: 0 5px;
-  }
-  .set-bar .crumb-cur {
-    color: var(--color-ink-2);
-    font-size: 11px;
-    font-weight: 400;
-    letter-spacing: 0.2px;
+    min-height: calc(var(--settings-viewport-height, 0px) - var(--settings-anchor-inset));
   }
 
   /* ---- 主播放器的队列浮层（QueuePanel 共享组件的交互态）----
@@ -1481,9 +1433,12 @@
     display: none;
   }
 
-  /* 设置右栏纵向滚动。窄窗的横向滚动留在 .set-xscroll，面包屑放在其外面。 */
+  /* 设置右栏纵向滚动。窄窗的横向滚动留在 .set-xscroll。 */
   .set-main {
+    --settings-anchor-inset: 18px;
     min-height: 0;
+    padding-top: var(--settings-anchor-inset);
+    scroll-padding-top: var(--settings-anchor-inset);
   }
   .set-xscroll {
     min-width: 0;

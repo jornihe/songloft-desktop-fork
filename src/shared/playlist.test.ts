@@ -60,6 +60,7 @@ describe('isUserPlaylist / regularPlaylists', () => {
     expect(isUserPlaylist(playlist(1))).toBe(true)
     expect(isUserPlaylist(playlist(2, { type: 'radio' }))).toBe(false)
     expect(isUserPlaylist(playlist(3, { labels: ['built_in'] }))).toBe(false)
+    expect(isUserPlaylist(playlist(4, { labels: ['auto_created'] }))).toBe(false)
   })
 
   it('hidden 的歌单不进「我的歌单」（歌单页开着「显示隐藏」时 store 里会混入它们）', () => {

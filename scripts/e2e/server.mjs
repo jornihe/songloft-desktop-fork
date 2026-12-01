@@ -262,6 +262,13 @@ const PLAYLISTS = [
   }
 ]
 
+if (process.env.MOCK_LONG_PLAYLISTS === '1') {
+  PLAYLISTS.push({ ...PLAYLISTS[3], id: 80, name: '扫描生成的专辑目录', labels: ['auto_created'] })
+  for (let i = 1; i <= 32; i++) {
+    PLAYLISTS.push({ ...PLAYLISTS[3], id: 100 + i, name: `普通歌单 ${String(i).padStart(2, '0')}` })
+  }
+}
+
 const FAVORITE_IDS = [1, 5, 9, 14, 22, 31]
 const PLAYLIST_SONGS = {
   3: [4, 8, 15, 21, 29],
@@ -720,17 +727,25 @@ function readJsonBody(req) {
   })
 }
 
-function facetsOf(field) {
+function facetsOf(field, q) {
   const counts = new Map()
+  const types = q.get('type')?.split(',')
+  const keyword = (q.get('keyword') ?? '').toLowerCase()
   for (const song of SONGS) {
-    const raw = song[field]
+    if (types && !types.includes(song.type)) continue
+    const raw = field === 'decade' && song.year > 0 ? Math.floor(song.year / 10) * 10 : song[field]
     if (raw == null || raw === '') continue
     const key = String(raw)
+    if (!key.toLowerCase().includes(keyword)) continue
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   return [...counts.entries()]
     .map(([value, count]) => ({ value, count, cover_url: '/covers/cover-01.jpg' }))
-    .sort((a, b) => b.count - a.count)
+    .sort((a, b) => {
+      const cmp =
+        q.get('sort') === 'name' ? a.value.localeCompare(b.value, 'zh') : a.count - b.count
+      return (q.get('order') ?? 'desc') === 'asc' ? cmp : -cmp
+    })
 }
 
 function songsResponse(url) {
@@ -756,6 +771,8 @@ function songsResponse(url) {
   }
   const year = q.get('year')
   if (year) list = list.filter((s) => s.year === Number(year))
+  const decade = q.get('decade')
+  if (decade) list = list.filter((s) => Math.floor(s.year / 10) * 10 === Number(decade))
   const pathPrefix = q.get('path_prefix')
   if (pathPrefix) list = list.filter((s) => (s.file_path ?? '').includes(pathPrefix))
 
@@ -1080,9 +1097,13 @@ const server = createServer((req, res) => {
     })
   }
   if (path === '/api/v1/songs/facets') {
-    const field = url.searchParams.get('field') ?? 'artist'
-    const facets = facetsOf(field)
-    return json(res, 200, { facets, total: facets.length })
+    const q = url.searchParams
+    const field = q.get('field') ?? 'artist'
+    if (field === 'region') return json(res, 400, { error: '不支持的分面字段' })
+    const facets = facetsOf(field, q)
+    const offset = Number(q.get('offset') ?? 0)
+    const limit = Number(q.get('limit') ?? 100)
+    return json(res, 200, { facets: facets.slice(offset, offset + limit), total: facets.length })
   }
   if (path === '/api/v1/songs/folders') {
     const cur = url.searchParams.get('path') ?? ''

@@ -27,7 +27,7 @@ export default {
       id: 'library',
       title: '进入曲库（列表视图基线）',
       run: OPEN_LIBRARY,
-      expect: { rows: atLeast(20), libSub: exactly('全部') }
+      expect: { rows: atLeast(20), libBrowse: exactly('全部') }
     },
     {
       id: 'select-one',

@@ -31,12 +31,16 @@ export function sortPinnedFirst(playlists: Playlist[]): Playlist[] {
 /**
  * 用户自建的普通歌单（「歌单」这个概念本身的口径）。
  *
- * 内置收藏（歌曲收藏 / 电台收藏）与后端打上 built_in 标签的内置歌单都不算。
+ * 内置收藏和扫描生成的目录索引不列为用户歌单。
  * 「要不要显示隐藏的那批」是另一件事，这里不管 hidden —— 由调用方自己定（歌单页的
  * 「显示隐藏」开关）。
  */
 export function isUserPlaylist(playlist: Pick<Playlist, 'type' | 'labels'>): boolean {
-  return playlist.type === 'normal' && !playlist.labels.includes('built_in')
+  return (
+    playlist.type === 'normal' &&
+    !playlist.labels.includes('built_in') &&
+    !playlist.labels.includes('auto_created')
+  )
 }
 
 /**

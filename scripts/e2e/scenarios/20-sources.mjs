@@ -23,8 +23,8 @@ export default {
       run: OPEN_LIBRARY,
       expect: {
         pageTitle: exactly('曲库'),
-        libSrc: exactly('服务器'),
-        libSub: exactly('全部'),
+        libSrc: exactly('服务器全部'),
+        libBrowse: exactly('全部'),
         viewButtons: exactly(3),
         rows: atLeast(20)
       }
@@ -119,9 +119,9 @@ export default {
     {
       id: 'server-back',
       title: '来源切回「服务器」',
-      run: "window.__t.click('.lib-src button', '服务器')",
+      run: "window.__t.click('.lib-src button', '服务器全部')",
       expect: {
-        libSrc: exactly('服务器'),
+        libSrc: exactly('服务器全部'),
         rows: atLeast(20),
         viewButtons: exactly(3),
         folderRows: exactly(0)
@@ -130,8 +130,8 @@ export default {
     {
       id: 'keepalive-filter',
       title: '筛成「网络」后切走，再切回来筛选仍在',
-      run: "window.__t.click('.lib-sub button', '网络')",
-      expect: { libSub: exactly('网络'), rows: exactly(2) }
+      run: "window.__t.click('.lib-src button', '网络')",
+      expect: { libSrc: exactly('网络'), rows: exactly(2) }
     },
     {
       id: 'keepalive-leave',
@@ -145,7 +145,7 @@ export default {
       run: "window.__t.click('.nav-item', '曲库')",
       expect: {
         pageTitle: exactly('曲库'),
-        libSub: exactly('网络'),
+        libSrc: exactly('网络'),
         rows: exactly(2)
       }
     }
