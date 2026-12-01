@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react'
 import type { Song } from '@shared/types'
 import { isUserPlaylist } from '@shared/playlist'
@@ -8,6 +9,7 @@ import { enqueueRemote } from '@/state/remotePlayback'
 import { usePlaylists } from '@/state/usePlaylists'
 import { toast } from '@/state/useToasts'
 import { useUi } from '@/state/useUi'
+import { currentZoom } from '@/lib/use-free-drag'
 import { RMI } from '@/lib/wbui'
 import { Icon } from './ui/Icon'
 
@@ -34,7 +36,51 @@ async function addToPlaylist(id: number, name: string, source: TrackAddSource): 
   }
 }
 
-function TrackAddMenu({ source, close }: { source: TrackAddSource; close: () => void }) {
+function TrackAddMenu({
+  source,
+  close,
+  trigger
+}: {
+  source: TrackAddSource
+  close: () => void
+  trigger: RefObject<HTMLButtonElement | null>
+}) {
+  const content = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const anchor = trigger.current
+    const panel = content.current?.parentElement
+    if (!anchor || !panel) return
+
+    const place = (): void => {
+      // 客户端通过 html 的 CSS zoom 缩放。DOMRect 是缩放后的坐标，fixed 的位置要换回布局像素。
+      const zoom = currentZoom()
+      const gutter = 8 * zoom
+      const button = anchor.getBoundingClientRect()
+      const { width, height } = panel.getBoundingClientRect()
+      const above = button.top - height - gutter
+      const left = Math.max(
+        gutter,
+        Math.min(button.right - width, window.innerWidth - width - gutter)
+      )
+      const top = Math.max(
+        gutter,
+        Math.min(
+          above >= gutter ? above : button.bottom + gutter,
+          window.innerHeight - height - gutter
+        )
+      )
+      panel.style.left = left / zoom + 'px'
+      panel.style.top = top / zoom + 'px'
+      panel.style.visibility = 'visible'
+    }
+    place()
+    window.addEventListener('resize', place)
+    document.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      document.removeEventListener('scroll', place, true)
+    }
+  }, [trigger])
   const currentId = useUi((s) => {
     const route = s.nativeRoute.name === 'search' ? s.history[0] : s.nativeRoute
     return route?.name === 'playlist' ? route.id : undefined
@@ -46,7 +92,7 @@ function TrackAddMenu({ source, close }: { source: TrackAddSource; close: () => 
   const canAddToPlaylist = playlist && isUserPlaylist(playlist)
 
   return (
-    <>
+    <div ref={content}>
       <button
         type="button"
         className={RMI}
@@ -82,7 +128,7 @@ function TrackAddMenu({ source, close }: { source: TrackAddSource; close: () => 
           </small>
         </span>
       </button>
-    </>
+    </div>
   )
 }
 
@@ -93,17 +139,20 @@ export function AddTrackButton({
   source: TrackAddSource
   className: string
 }) {
+  const trigger = useRef<HTMLButtonElement>(null)
   return (
     <Popover className="flex shrink-0" onClick={(event) => event.stopPropagation()}>
-      <PopoverButton type="button" className={className} aria-label="添加歌曲" title="添加歌曲">
+      <PopoverButton
+        ref={trigger}
+        type="button"
+        className={className}
+        aria-label="添加歌曲"
+        title="添加歌曲"
+      >
         <Icon name="i-plus" />
       </PopoverButton>
-      <PopoverPanel
-        anchor={{ to: 'top end', gap: 6, padding: 8 }}
-        className="track-add-panel"
-        aria-label="添加到"
-      >
-        {({ close }) => <TrackAddMenu source={source} close={close} />}
+      <PopoverPanel portal className="track-add-panel" aria-label="添加到">
+        {({ close }) => <TrackAddMenu source={source} close={close} trigger={trigger} />}
       </PopoverPanel>
     </Popover>
   )

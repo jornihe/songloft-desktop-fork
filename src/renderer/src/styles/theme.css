@@ -726,7 +726,7 @@
   }
 
   .track-add-panel {
-    @apply bg-surface border-line shadow-pop z-50 min-w-34 rounded-menu border p-1;
+    @apply bg-surface border-line shadow-pop invisible fixed z-50 min-w-34 rounded-menu border p-1;
   }
 
   .track-add-panel button:disabled {

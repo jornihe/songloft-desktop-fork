@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect } from 'react'
 
+import { currentZoom } from '@/lib/use-free-drag'
 import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 
@@ -22,28 +23,30 @@ export function ptRect(x: number, y: number): DOMRect {
 // • 下方放不下翻上方；边缘 clamp 到视口（不传 pane）或面板矩形（传 pane，歌单两处的口径）
 // 定位后把焦点交给菜单容器，↑/↓ 键导航才有落点（preventScroll 避免触发 scroll 收起）
 export function placeRmenu(el: HTMLDivElement, rect: DOMRect, pane?: DOMRect | null) {
-  const mw = el.offsetWidth,
-    mh = el.offsetHeight
+  const zoom = currentZoom()
+  const { width: mw, height: mh } = el.getBoundingClientRect()
+  const gap = 6 * zoom
+  const inset = 8 * zoom
   const pt = rect.width === 0 && rect.height === 0
   let x: number, y: number
   if (pane) {
-    const minX = pane.left + 6,
-      maxX = pane.right - mw - 6
-    const minY = pane.top + 6,
-      maxY = pane.bottom - mh - 6
+    const minX = pane.left + gap,
+      maxX = pane.right - mw - gap
+    const minY = pane.top + gap,
+      maxY = pane.bottom - mh - gap
     x = Math.max(minX, Math.min(pt ? rect.left : rect.right - mw, maxX))
-    y = rect.bottom + 6
-    if (y > maxY) y = rect.top - mh - 6
+    y = rect.bottom + gap
+    if (y > maxY) y = rect.top - mh - gap
     y = Math.max(minY, Math.min(y, maxY))
   } else {
     x = pt ? rect.left : rect.right - mw
-    if (!pt && x < 8) x = rect.left
-    x = Math.min(Math.max(8, x), window.innerWidth - mw - 8)
-    y = rect.bottom + 6
-    if (y + mh > window.innerHeight - 8) y = Math.max(8, rect.top - mh - 6)
+    if (!pt && x < inset) x = rect.left
+    x = Math.max(inset, Math.min(x, window.innerWidth - mw - inset))
+    y = rect.bottom + gap
+    if (y + mh > window.innerHeight - inset) y = Math.max(inset, rect.top - mh - gap)
   }
-  el.style.left = x + 'px'
-  el.style.top = y + 'px'
+  el.style.left = x / zoom + 'px'
+  el.style.top = y / zoom + 'px'
   el.focus({ preventScroll: true })
 }
 
