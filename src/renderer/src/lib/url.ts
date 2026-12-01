@@ -78,6 +78,7 @@ export function transcodeFormatFor(format: string | null | undefined): string | 
 
 export interface SongUrlOptions {
   quality?: QualityPreference
+  forceMp3?: boolean
   /** 音量归一化（后端 EBU R128） */
   normalize?: boolean
   /** 指定音轨（audio-relative index），用于原伴唱切换 */
@@ -133,7 +134,7 @@ export function buildSongQuery(song: Song, options: SongUrlOptions = {}): string
   if (track != null && track >= 0) {
     params.push(`track=${track}`)
   } else {
-    const transcode = transcodeFormatFor(song.format)
+    const transcode = options.forceMp3 ? 'mp3' : transcodeFormatFor(song.format)
     if (transcode) params.push(`format=${transcode}`)
   }
   if (quality && quality !== 'original') params.push(`quality=${quality}`)

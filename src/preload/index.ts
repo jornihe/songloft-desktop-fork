@@ -96,8 +96,8 @@ const bridge: SongloftBridge = {
     retryLyric: () => ipcRenderer.invoke(IPC.subtitleRetryLyric) as Promise<void>
   },
   cast: {
-    devices: (refresh) =>
-      ipcRenderer.invoke(IPC.castDevices, refresh ?? false) as Promise<DlnaDevice[]>,
+    devices: (refresh, receiverIds) =>
+      ipcRenderer.invoke(IPC.castDevices, refresh ?? false, receiverIds) as Promise<DlnaDevice[]>,
     start: (request: CastRequest) =>
       ipcRenderer.invoke(IPC.castStart, request) as Promise<DlnaStatus>,
     control: (action: CastAction, value) =>

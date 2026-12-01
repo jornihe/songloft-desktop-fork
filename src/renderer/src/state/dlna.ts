@@ -5,8 +5,7 @@
  *
  * 1. **网络那一半在主进程**（`main/dlna.ts`）：SSDP 发现、SOAP 控制、设备状态轮询都在那边，
  *    渲染层是浏览器上下文，开不了 UDP socket。这里只经 `window.songloft.cast.*` 说话。
- * 2. **服务端不参与**。控制点在客户端，与上游 Flutter 版一致；音箱拉的是那条本来就有的
- *    播放地址（`buildSongUrl` 拼好、带 access_token），后端一行代码都不用改。
+ * 2. 控制点在客户端。已连接的服务端还可以提供智能音箱插件的 DLNA 接收器名单。
  * 3. **播放的出口换了，播放器本身没换**。投送时仍然用 `state/player-core` 的队列、游标、
  *    歌词、播放模式 —— 只是 `startSong` 最后一米交给这里（见 player-core 的 CastBridge）。
  *    于是「下一首 / 播完自动推进 / 底栏那些控件」一行都不用改。
@@ -17,7 +16,7 @@
 
 import { create } from 'zustand'
 
-import type { CastAction, DlnaDevice, DlnaStatus } from '@shared/dlna'
+import { isMiotReceiver, type CastAction, type DlnaDevice, type DlnaStatus } from '@shared/dlna'
 import { isLocalFileUrl } from '@shared/local-file'
 import type { Song } from '@shared/types'
 import { buildSongUrl } from '@/lib/url'
@@ -299,7 +298,20 @@ export const useDlna = create<
   loadDevices: async (refresh = false) => {
     set({ discovering: true, error: null })
     try {
-      const devices = await window.songloft.cast.devices(refresh)
+      const client = useAuth.getState().client
+      const config = await client
+        ?.request<{
+          enabled?: boolean
+          receivers?: { id: string; enabled: boolean; running: boolean; available: boolean }[]
+        }>('/jsplugin/miot/receiver/config', { signal: AbortSignal.timeout(2_000) })
+        .catch(() => null)
+      const receiverIds =
+        config?.enabled && client === useAuth.getState().client
+          ? (config.receivers ?? [])
+              .filter((receiver) => receiver.enabled && receiver.running && receiver.available)
+              .map((receiver) => receiver.id)
+          : []
+      const devices = await window.songloft.cast.devices(refresh, receiverIds)
       set({ devices, discovering: false })
     } catch (error) {
       set({ discovering: false, error: describe(error) })
@@ -505,10 +517,14 @@ export const useDlna = create<
       return null
     }
 
-    const url = buildSongUrl(song, {
-      baseUrl: account.baseUrl,
-      accessToken: account.accessToken
-    })
+    const requiresMp3 = isMiotReceiver(device)
+    const url = buildSongUrl(
+      song,
+      { baseUrl: account.baseUrl, accessToken: account.accessToken },
+      requiresMp3
+        ? { forceMp3: true, quality: '320', radioTranscode: song.type === 'radio' }
+        : undefined
+    )
     if (!url || isLocalFileUrl(url)) {
       const message = '这首歌没有可投送的音源'
       playerCore.setState({ buffering: false, status: null, error: message })
@@ -523,7 +539,7 @@ export const useDlna = create<
         songId: song.id,
         title: song.title,
         url,
-        format: song.format,
+        format: requiresMp3 ? 'mp3' : song.format,
         // 从本机那一刻的进度接着放（缺省 0），并且沿用本机「在放 / 暂停」的状态
         position: Math.max(0, options?.position ?? 0),
         autoplay: options?.autoplay !== false,

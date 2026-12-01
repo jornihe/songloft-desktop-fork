@@ -867,7 +867,15 @@ function registerIpcHandlers(): void {
    * 投送到局域网音箱（DLNA）。整组都在主进程：SSDP 要 UDP 组播，渲染层开不了 socket。
    * 状态由 dlnaController 推回渲染层（下面 onUpdate 那一句），渲染层不再自己轮询。
    */
-  handle(IPC.castDevices, (_event, refresh: boolean) => dlnaController.discover(refresh))
+  handle(IPC.castDevices, (_event, refresh: boolean, receiverIds?: string[]) => {
+    const baseUrl = store.getSettings().activeServerUrl ?? store.listServers()[0]?.url
+    const locations = receiverIds?.flatMap((id) =>
+      baseUrl && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+        ? [`${baseUrl.replace(/\/+$/, '')}/api/v1/jsplugin/miot/dlna/${id}/device.xml`]
+        : []
+    )
+    return dlnaController.discover(refresh, locations)
+  })
   handle(IPC.castStart, (_event, request: CastRequest) => dlnaController.cast(request))
   handle(IPC.castControl, (_event, action: CastAction, value: number) =>
     dlnaController.control(action, value)

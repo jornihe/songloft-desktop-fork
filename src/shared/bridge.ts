@@ -156,7 +156,7 @@ export interface SongloftBridge {
    */
   cast: {
     /** 搜索设备；`refresh` 忽略 60 秒缓存 */
-    devices(refresh?: boolean): Promise<DlnaDevice[]>
+    devices(refresh?: boolean, receiverIds?: string[]): Promise<DlnaDevice[]>
     /** 推一首给设备并开始播放（`url` 由渲染层用 buildSongUrl 拼好，带 token 与转码参数） */
     start(request: CastRequest): Promise<DlnaStatus>
     control(action: CastAction, value?: number): Promise<DlnaStatus>

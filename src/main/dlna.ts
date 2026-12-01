@@ -22,6 +22,7 @@ import {
   findService,
   formatSecondsToHms,
   isBackendLocalFile,
+  isMiotReceiver,
   isVirtualInterface,
   MEDIA_RENDERER_ST,
   mimeForFormat,
@@ -203,6 +204,7 @@ export class DlnaController {
   private volumeInFlight = false
   private listener: Listener | null = null
   private discovering: Promise<DlnaDevice[]> | null = null
+  private receivers: Promise<DlnaDevice[]> = Promise.resolve([])
 
   /** 主进程把状态推给渲染层（main/index.ts 注册） */
   onUpdate(listener: Listener): void {
@@ -215,7 +217,27 @@ export class DlnaController {
    * ★ 并发去重：用户连点两下「重新搜索」不该同时跑两轮 SSDP（两轮会抢同一个 UDP
    *   端口，还可能各自只收到一半响应）。
    */
-  async discover(force = false): Promise<DlnaDevice[]> {
+  async discover(force = false, receiverLocations?: string[]): Promise<DlnaDevice[]> {
+    if (receiverLocations) {
+      this.receivers = Promise.all(
+        [...new Set(receiverLocations)].map((location) => this.describe(location, false))
+      ).then((devices) => devices.filter((device): device is DlnaDevice => device !== null))
+    }
+    const receiverSearch = this.receivers
+    const [network, receivers] = await Promise.all([
+      this.discoverNetwork(force).catch((error: unknown) => {
+        return receiverSearch.then((devices) => {
+          if (devices.length === 0) throw error
+          return []
+        })
+      }),
+      receiverSearch
+    ])
+    const unique = new Map([...network, ...receivers].map((device) => [device.id, device]))
+    return [...unique.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  private async discoverNetwork(force: boolean): Promise<DlnaDevice[]> {
     if (!force && this.devices.length > 0 && Date.now() - this.discoveredAt < DISCOVERY_TTL_MS) {
       return this.devices
     }
@@ -243,8 +265,6 @@ export class DlnaController {
     for (const device of described) {
       if (device) devices.push(device)
     }
-    // 名字排一下，界面上顺序稳定（不然每次搜索顺序都不一样）
-    devices.sort((a, b) => a.name.localeCompare(b.name))
     this.devices = devices
     this.discoveredAt = Date.now()
     return devices
@@ -288,9 +308,12 @@ export class DlnaController {
     return [...found.values()]
   }
 
-  private async describe(location: string): Promise<DlnaDevice | null> {
+  private async describe(location: string, allowRedirect = true): Promise<DlnaDevice | null> {
     try {
-      const response = await fetch(location, { signal: AbortSignal.timeout(4_000) })
+      const response = await fetch(location, {
+        redirect: allowRedirect ? 'follow' : 'error',
+        signal: AbortSignal.timeout(allowRedirect ? 4_000 : 2_000)
+      })
       if (!response.ok) return null
       const xml = await response.text()
       const description = parseDescription(xml)
@@ -378,7 +401,13 @@ export class DlnaController {
      *   交给设备的若还是「边转边发」的流，设备拿不到总长、缓冲策略又普遍很差 ——
      *   投送一首歌听到一半断断续续，根子就在这里。
      */
-    await this.prepareLocalFile(session, request.url, request.live === true)
+    try {
+      await this.prepareLocalFile(session, request.url, request.live === true)
+    } catch (error) {
+      if (this.session !== session) return this.snapshot()
+      await this.clearSession()
+      throw error
+    }
 
     /*
      * ★ 这一段可能已经被取消（用户点「本机播放」走 clearSession），或者另一首歌接管了。
@@ -450,10 +479,14 @@ export class DlnaController {
       .catch(() => undefined)
 
     const startedAt = Date.now()
-    const ready = await Promise.race([
-      this.probeLocalFile(source),
-      delay(PREPARE_TIMEOUT_MS).then(() => false)
-    ])
+    const requiresMp3 = isMiotReceiver(session.device)
+    const signal = AbortSignal.timeout(PREPARE_TIMEOUT_MS)
+    let ready = await this.probeLocalFile(source, signal, requiresMp3)
+    // 网络曲目第一次 HEAD 可能仍是源格式，等后台把 MP3 转好再发给接收器。
+    while (requiresMp3 && !ready && !signal.aborted && this.session === session) {
+      await delay(500)
+      ready = await this.probeLocalFile(source, signal, true)
+    }
     const waited = Math.round((Date.now() - startedAt) / 1000)
 
     // 期间被取消/换歌：不给这个已经不存在的会话写提示
@@ -463,6 +496,7 @@ export class DlnaController {
       console.info(`[dlna] 本地文件已就绪（等 ${waited}s），交给设备`)
       return
     }
+    if (requiresMp3) throw new Error('音箱需要 MP3，服务器暂未准备好该音频')
     console.warn(`[dlna] ${waited}s 内没等到本地文件，按原地址投送（这一首可能断续）`)
     session.notice = '缓存还没就绪，这一首可能断续'
     session.noticeUntil = Date.now() + NOTICE_TTL_MS
@@ -476,10 +510,16 @@ export class DlnaController {
    * ★ 请求**挂住**就说明后端还在转码/下载（HEAD 会等它干完），这时不放弃，交给外层的
    *   60 秒上限收口 —— 重发只会让后端多起一份活。
    */
-  private async probeLocalFile(source: string): Promise<boolean> {
+  private async probeLocalFile(
+    source: string,
+    signal: AbortSignal,
+    requiresMp3: boolean
+  ): Promise<boolean> {
     try {
-      const response = await fetch(source, { method: 'HEAD' })
+      const response = await fetch(source, { method: 'HEAD', signal })
       await response.body?.cancel()
+      if (requiresMp3 && !/^audio\/(mpeg|mp3)\b/i.test(response.headers.get('content-type') ?? ''))
+        return false
       return response.ok && isBackendLocalFile(response.headers)
     } catch {
       // 连不上 / 后端 4xx：当作「还没就绪」，让调用方按超时或原地址继续
@@ -608,7 +648,7 @@ export class DlnaController {
         `<CurrentURI>${escapeXml(session.url)}</CurrentURI>` +
         `<CurrentURIMetaData>${escapeXml(didl)}</CurrentURIMetaData>`
     )
-    let at = Math.max(0, position)
+    let at = isMiotReceiver(device) ? 0 : Math.max(0, position)
     if (at > 0) {
       // 先等它把这一首装好，再按「跳过去 + 量一遍确认」的办法挪位置
       await this.waitForMediaReady(session)

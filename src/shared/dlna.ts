@@ -38,6 +38,10 @@ export interface DlnaDevice {
   volumeType: string | null
 }
 
+export function isMiotReceiver(device: DlnaDevice): boolean {
+  return device.manufacturer === 'Songloft' && device.model === 'MIoT DLNA Receiver'
+}
+
 /** 投送状态快照（跨 IPC 传给渲染层） */
 export interface DlnaStatus {
   active: boolean
