@@ -7,6 +7,7 @@ import {
   discoveryRowKey,
   discoverySearchQuery,
   discoverySearchUrl,
+  githubDiscoveryIconUrl,
   githubUrlRepository,
   hostCompatibility,
   isRepositoryMetadataUrl,
@@ -96,6 +97,21 @@ function installed(extra: Partial<JSPlugin> = {}): JSPlugin {
 }
 
 describe('parseGithubPluginManifest', () => {
+  it('保留公开仓库图标，并按清单的相对路径解析', () => {
+    const root = 'https://raw.githubusercontent.com/someone/songloft-plugin-radio/main/'
+    const bare = parseGithubPluginManifest(manifest({ icon: 'icon.svg' }))
+    expect(githubDiscoveryIconUrl(REPO, bare.icon)).toBe(root + 'static/icon.svg')
+    const nested = parseGithubPluginManifest(manifest({ icon: 'frontend/public/音乐.png' }))
+    expect(githubDiscoveryIconUrl(REPO, nested.icon)).toBe(
+      root + 'frontend/public/%E9%9F%B3%E4%B9%90.png'
+    )
+    for (const icon of ['../icon.svg', '/icon.svg', 'https://example.com/icon.svg']) {
+      expect(githubDiscoveryIconUrl(REPO, parseGithubPluginManifest(manifest({ icon })).icon)).toBe(
+        ''
+      )
+    }
+  })
+
   it('补齐可选字段，并保留线格式里的 snake_case', () => {
     const parsed = parseGithubPluginManifest({
       name: '电台时光机',

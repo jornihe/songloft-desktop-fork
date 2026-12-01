@@ -11,6 +11,7 @@ import { pluginIconPath, type JSPlugin } from '@shared/plugin'
 import { GITHUB_DISCOVERY_NAME } from '@shared/ipc'
 import {
   discoveryRowKey,
+  githubDiscoveryIconUrl,
   type DiscoveryInstallState,
   type GithubDiscoveryPlugin
 } from '@shared/github-discovery'
@@ -104,6 +105,7 @@ export function discoveryToStoreExt(
     stars: repository.stars,
     permissions: manifest.permissions,
     homepage: manifest.homepage || plugin.releaseUrl,
+    icon: githubDiscoveryIconUrl(repository, manifest.icon),
     downloadUrl: plugin.downloadUrl,
     sourceUrl: '',
     installed: sameRepo,

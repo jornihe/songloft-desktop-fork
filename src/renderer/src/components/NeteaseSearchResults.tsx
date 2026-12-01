@@ -13,7 +13,7 @@ import { usePlayer } from '@/state/usePlayer'
 import { toast } from '@/state/useToasts'
 
 const PLAY_ACTIONS = [
-  { target: 'player', label: '电脑播放', className: 'btn-solid' },
+  { target: 'player', label: '本地播放', className: 'btn-solid' },
   { target: 'speaker', label: '音箱播放', className: 'btn-soft' }
 ] as const
 

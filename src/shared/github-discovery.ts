@@ -56,6 +56,7 @@ export interface GithubPluginManifest {
   description: string
   author: string
   homepage: string
+  icon?: string
   minHostVersion: string
   renderEngine: '' | 'webview' | 'lynx'
   download_url: string
@@ -175,6 +176,7 @@ export function parseGithubPluginManifest(value: unknown): GithubPluginManifest 
     return candidate
   }
   const engine = text(raw.renderEngine)
+  const icon = text(raw.icon).trim()
 
   return {
     name,
@@ -187,6 +189,7 @@ export function parseGithubPluginManifest(value: unknown): GithubPluginManifest 
     description: text(raw.description),
     author: text(raw.author),
     homepage: text(raw.homepage),
+    icon: safeRelativePath(icon) ? icon : '',
     minHostVersion: text(raw.minHostVersion),
     renderEngine: engine === 'webview' || engine === 'lynx' ? engine : '',
     download_url: text(raw.download_url),
@@ -195,6 +198,17 @@ export function parseGithubPluginManifest(value: unknown): GithubPluginManifest 
 }
 
 /* ─────────────────────────── URL 解析 ─────────────────────────── */
+
+/** 裸文件名位于 static/，带目录的路径相对于仓库根目录，与订阅源的清单语义一致。 */
+export function githubDiscoveryIconUrl(repository: GithubRepository, icon?: string): string {
+  if (!icon || !safeRelativePath(icon)) return ''
+  const path = icon.includes('/') ? icon : 'static/' + icon
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/')
+  const branch = encodeURIComponent(repository.defaultBranch)
+  return (
+    'https://raw.githubusercontent.com/' + repository.fullName + '/' + branch + '/' + encodedPath
+  )
+}
 
 /**
  * 只认我们自己那个很窄的公开 URL 语法（https + github.com / raw.githubusercontent.com）。
