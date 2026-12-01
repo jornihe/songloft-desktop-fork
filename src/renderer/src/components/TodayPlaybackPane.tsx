@@ -11,8 +11,7 @@ export function TodayPlaybackPane({ tracks, loading }: { tracks: TimedSong[]; lo
   const songRows = useSongRows(songs)
   const rows = songRows.map((row, index) => ({
     ...row,
-    pt: rowAddedAt(new Date(tracks[index].time).toISOString()),
-    sourceLabel: songs[index].id < 0 ? '本地' : row.sourceLabel
+    pt: rowAddedAt(new Date(tracks[index].time).toISOString())
   }))
   return (
     <section className="content on min-h-full" data-pane="today-playback">

@@ -8,6 +8,8 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Song } from '@shared/types'
+import { localFileUrl } from '@shared/local-file'
+import { NETEASE_PLUGIN } from '@/api/netease'
 
 import { radioToRow, rowAddedAt, rowDuration, rowFormat, songToRow } from './song-row'
 
@@ -100,6 +102,14 @@ describe('rowAddedAt', () => {
 })
 
 describe('songToRow', () => {
+  it('区分本机文件、NAS 文件与网易云音源', () => {
+    const nas = song({ file_path: '/music/夜航星.flac' })
+    const file = song({ id: -42, url: localFileUrl('/music/夜航星.flac') })
+    const netease = song({ type: 'remote', plugin_entry_path: NETEASE_PLUGIN })
+    expect(songToRow(nas).sourceLabel).toBe('服务器')
+    expect(songToRow(file).sourceLabel).toBe('本地')
+    expect(songToRow(netease).sourceLabel).toBe('网易云')
+  })
   it('常规字段映射', () => {
     const row = songToRow(song({}))
     expect(row).toMatchObject({

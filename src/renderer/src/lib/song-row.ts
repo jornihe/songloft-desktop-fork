@@ -9,6 +9,7 @@
  */
 
 import type { Song as BackendSong } from '@shared/types'
+import { isLocalFileSong } from '@shared/local-file'
 import { NETEASE_PLUGIN } from '@/api/netease'
 
 import { formatDuration } from './format'
@@ -60,7 +61,13 @@ export function songToRow(song: BackendSong): LibraryRow {
     lang: song.language ?? undefined,
     st: song.style ?? undefined,
     src: song.type === 'remote' ? 'net' : 'loc',
-    sourceLabel: song.plugin_entry_path === NETEASE_PLUGIN ? '网易云' : undefined,
+    sourceLabel: isLocalFileSong(song)
+      ? '本地'
+      : song.type === 'local'
+        ? '服务器'
+        : song.plugin_entry_path === NETEASE_PLUGIN
+          ? '网易云'
+          : undefined,
     f: rowFormat(song),
     d: rowDuration(song.duration),
     p: song.file_path ?? undefined,

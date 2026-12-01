@@ -5,6 +5,7 @@ import { getLyric, reportPlayed } from '@/api/endpoints'
 import type { Song } from '@shared/types'
 
 import type { PlayerState } from './player-core'
+import { usePlaylistListens } from './playlist-listens'
 import { installMediaStubs, type MediaElementStub } from './test-media-stub'
 
 /*
@@ -78,7 +79,9 @@ vi.mock('./useAuth', () => ({
   useAuth: {
     getState: () => ({
       client: authStub.status === 'authenticated' ? fakeClient : null,
-      status: authStub.status
+      status: authStub.status,
+      baseUrl: 'http://srv',
+      username: 'listener'
     })
   },
   resourceContext: () => ({ baseUrl: 'http://srv', accessToken: 'tk' })
@@ -244,6 +247,17 @@ describe('起播：地址与状态落到媒体元素上', () => {
       recentSongIds: [1],
       recentSongPlayedAt: { 1: expect.any(Number) }
     })
+  })
+
+  it('从歌单起播确认后立即记入常播歌单', async () => {
+    usePlaylistListens.setState({ key: '', entries: [] })
+    await playerCore.getState().playSongs([song(1)], 0, { type: 'playlist', key: '73' })
+    const played = usePlaylistListens.getState().entries
+    expect(played).toEqual([{ playlistId: 73, songId: 1, time: expect.any(Number) }])
+
+    media.emit('playing')
+    await flush()
+    expect(usePlaylistListens.getState().entries).toBe(played)
   })
 
   it('本地文件有内嵌/同名歌词时直接解析本地文本，不问后端', async () => {

@@ -202,14 +202,7 @@ function FavoritesContent({
       !entry || !facet ? scoped : scoped.filter((song) => localFacetValue(song, facet) === entry),
     [scoped, entry, facet]
   )
-  const trackRows = useSongRows(tracks)
-  const rows = useMemo(
-    () =>
-      trackRows.map((row, index) =>
-        isLocalFileSong(tracks[index]) ? { ...row, sourceLabel: '本地' } : row
-      ),
-    [tracks, trackRows]
-  )
+  const rows = useSongRows(tracks)
   const page = useInfinite(rows, { resetKey: `favorites:${source}:${category}:${entry}` })
   const indexOpen = !!facet && !entry
   const picked = tracks.filter((song) => selected.has(String(song.id)))
