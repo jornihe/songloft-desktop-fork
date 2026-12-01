@@ -101,15 +101,9 @@ export default {
       }
     },
     {
-      id: 'return-menu',
-      title: '展开扩展页顶栏菜单',
-      run: "window.__t.clickLabel('打开扩展菜单')",
-      expect: { surface: exactly('extensions') }
-    },
-    {
       id: 'back-native',
-      title: '切回原生面',
-      run: "window.__t.clickIn('[aria-label=扩展菜单]', 'button', '返回音乐')",
+      title: '再次点击已打开的固定扩展，返回音乐',
+      run: "window.__t.clickLabel('返回音乐：歌词补全')",
       expect: { surface: exactly('native'), navs: atLeast(5) }
     }
   ]

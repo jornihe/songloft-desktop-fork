@@ -1,12 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  isLynxPlugin,
-  PLUGIN_PARTITION,
-  pluginPageUrl,
-  type JSPlugin
-} from '@shared/plugin'
+import { isLynxPlugin, PLUGIN_PARTITION, pluginPageUrl, type JSPlugin } from '@shared/plugin'
 import type { Song } from '@shared/types'
 import { getSong } from '@/api/endpoints'
+import { NETEASE_PLUGIN } from '@/api/netease'
 import {
   handlePluginHostCall,
   pluginPlayerState,
@@ -83,6 +79,7 @@ const BRIDGE_SCRIPT = `(() => {
 
 type WebviewEl = HTMLElement & {
   executeJavaScript?: (script: string) => Promise<unknown>
+  insertCSS?: (css: string) => Promise<string>
   isLoading?: () => boolean
 }
 
@@ -139,6 +136,7 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
   }, [plugin, baseUrl, accessToken, theme])
   // 渲染模式只由后端声明决定；空串按普通 webview 处理（与 shared/plugin 的判定同源）
   const renderEngine = isLynxPlugin(plugin) ? 'lynx' : 'webview'
+  const compactNetease = plugin.entryPath === NETEASE_PLUGIN && renderEngine === 'webview'
 
   useEffect(() => {
     setState('loading')
@@ -148,10 +146,15 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
     const element = viewRef.current
     if (!element || !src) return
     const view = element as WebviewEl
-    const ready = () => runScript(view, BRIDGE_SCRIPT)
+    const ready = () => {
+      runScript(view, BRIDGE_SCRIPT)
+      if (compactNetease) {
+        void view.insertCSS?.('html { zoom: 0.85; }').catch(() => {})
+      }
+    }
     const done = () => {
       setState('ready')
-      ready()
+      runScript(view, BRIDGE_SCRIPT)
       pushTheme(view)
       pushPlayerState(view)
     }
@@ -193,7 +196,7 @@ function PluginWebView({ plugin }: { plugin: JSPlugin }) {
       view.removeEventListener('render-process-gone', gone)
       view.removeEventListener('console-message', onConsole)
     }
-  }, [src, attempt])
+  }, [src, attempt, compactNetease])
 
   // 播放状态变化才推，进度不进签名（原 renderer 同款节流）
   useEffect(() => {
@@ -297,7 +300,13 @@ export function ExtendedMode({
           SONGLOFT
         </div>
         <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
-        {active ? <ExtensionsToolbar onOpen={onOpenExtension} onMusic={onGotoNormal} /> : null}
+        {active ? (
+          <ExtensionsToolbar
+            activeId={selectedId}
+            onOpen={onOpenExtension}
+            onMusic={onGotoNormal}
+          />
+        ) : null}
         <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
           <Tooltip content="最小化">
             <button onClick={() => void window.songloft.window.minimize()}>

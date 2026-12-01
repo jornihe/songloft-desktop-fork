@@ -1051,7 +1051,7 @@
   }
 
   /* ---- 设置面板：单页锚点 + 行 ----
-     设置是单页长滚动：左栏导航是锚点目录（点击平滑滚到对应 section，滚动时高亮联动），
+     设置是单页长滚动：左栏导航是锚点目录（点击定位到对应 section，滚动时高亮联动），
      右栏七个分区常驻堆叠，各自带 h4 标题。行统一成「标题 + 右侧控件 / 副标题在下一行」，
      项之间一条 1px 线（和系统设置一个路数），分区标题下的第一项不画线。
      .set-pane 显隐规则保留（section 永远带 .on），select/range 等后代选择器仍挂在它下面。 */
@@ -1395,7 +1395,7 @@
 
   /* ---- 分类标题与吸顶面包屑 ----
      大标题回归普通文档流（不再自带 sticky）：页面滚动时标题跟着滚走，吸顶交给
-     .set-bar 面包屑条——分区顶越过内容区顶才渲染（SettingsPanel 的 stuckId）。
+     .set-bar 面包屑条——分区顶越过内容区顶才显示。
      面包屑是 .set-main 顶部的 sticky 元素（sticky 对 page-keep 的整页滚动生效）；
      高度 30px。内容是「主分类 › 当前子分类」（子分类取 spy 的 activeSub，仅当确实
      属于吸住的分区时显示）；底色不透明（surface）盖住滚过的行，底部细线与行分隔线同一根。
@@ -1410,22 +1410,26 @@
     font-weight: 400;
     letter-spacing: 0;
   }
-  /* 放进 .set-main 顶部当 sticky（对 page-keep 生效）：负外边距抵消 set-main 的
-     pl-4(16px)/pr-1.5(6px)，让面包屑盖满内容列宽度；不占文档流的做法已随内滚一起作废。
-     左右不对称是因为两侧 padding 本来就不等 —— 写对称值会让右端多铺 10px，
-     宽窗被 page-keep 的 overflow-x-hidden 裁掉看不出，窄窗则会多出一截横滚行程。 */
+  /* 面包屑覆盖滚动内容，不改变锚点位置。左右负边距抵消内容列的内边距。 */
   .set-bar {
     align-items: center;
     background: var(--color-surface);
     border-bottom: 1px solid var(--color-line);
     display: flex;
     height: 30px;
-    margin: 0 -6px 0 -16px;
+    margin: 0 -6px -30px -16px;
     padding: 0 16px;
     position: sticky;
     top: 0;
     width: calc(100% + 22px);
     z-index: 30;
+  }
+  .set-bar[data-visible='false'] {
+    visibility: hidden;
+  }
+  /* 保证滚动到底时，最后一个子锚点也能停在面包屑下方。 */
+  #sec-about > .set-sec:last-child {
+    min-height: calc(var(--settings-viewport-height, 0px) - 30px);
   }
   .set-bar .crumb {
     color: var(--color-ink);
@@ -1961,7 +1965,8 @@
   .extension-launch > .icon {
     @apply h-4 w-4 shrink-0;
   }
-  .extension-pin[aria-pressed='true'] {
+  .extension-pin[aria-pressed='true'],
+  .extension-tool[aria-current='page'] {
     @apply bg-accent-soft text-accent;
   }
   .extension-popover {

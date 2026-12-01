@@ -1321,12 +1321,9 @@ export function SettingsPane({
   const dupCaretRef = useRef<HTMLButtonElement | null>(null)
   const mainRef = useRef<HTMLDivElement | null>(null)
   // 滚动层已上移到 App.tsx 的 page-keep（滚动条贴视口右缘）；.set-main 只当内容列锚点
-  const scrollEl = () => mainRef.current?.closest('.page-keep') as HTMLElement | null
-  // 吸顶面包屑：分区顶越过内容区顶时记录该分区 id（null = 没有分区被吸住）
-  const [stuckId, setStuckId] = useState<string | null>(null)
-  // 点击锚点后的平滑滚动途中不跑 spy，否则高亮会跟着滚动位置闪一路
-  const spyLock = useRef(false)
-  const lockTimer = useRef<number | undefined>(undefined)
+  const scrollEl = () => mainRef.current?.closest<HTMLElement>('.page-keep')
+  const crumbRef = useRef<HTMLDivElement | null>(null)
+  const [showCrumb, setShowCrumb] = useState(false)
 
   // 配置从磁盘载入或被别的窗口改过之后，同步草稿基线（用户正在编辑的输入不受影响）
   useEffect(() => {
@@ -1336,12 +1333,6 @@ export function SettingsPane({
     )
     setExSaved(saved)
   }, [settings.excludedDirs])
-  useEffect(
-    () => () => {
-      window.clearTimeout(lockTimer.current)
-    },
-    []
-  )
 
   // 排除目录：空值/重复拦截，添加与移除都提示「记得点保存」（原稿 addEx/bindDel 口径）
   const addEx = () => {
@@ -1990,64 +1981,47 @@ export function SettingsPane({
     return n.sub.find((s) => s.id === activeSub)?.label
   }
 
-  // 面包屑条的内容源：吸住的主分区 + 它自己的当前子分类
-  //（activeSub 必须能在该分区的 sub 里反查到才显示，避免滚动换页瞬间串到别的分区的子级）
-  const stuckNav = stuckId ? NAV.find((n) => n.id === stuckId) : undefined
-  const crumbSub =
-    stuckNav && 'sub' in stuckNav ? stuckNav.sub.find((s) => s.id === activeSub)?.label : undefined
+  const activeNav = NAV.find((n) => n.id === active)
+  const crumbSub = secNow(active)
 
-  // 锚点导航：高亮立即到位，再平滑滚动（滚的是 page-keep，算矩形差值最可靠）；
-  // 子锚点从 NAV 反查所属父分区，命中即视为点了子项
   const go = (id: string) => {
-    const parent = NAV.find((n) => 'sub' in n && n.sub.some((s) => s.id === id))
-    setActive(parent ? parent.id : id)
-    setActiveSub(parent ? id : '')
-    spyLock.current = true
-    window.clearTimeout(lockTimer.current)
-    lockTimer.current = window.setTimeout(() => {
-      spyLock.current = false
-    }, 800)
     const sc = scrollEl()
     const el = document.getElementById(id)
-    if (sc && el) {
-      sc.scrollTo({
-        top: sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top,
-        behavior: id === 'sec-extensions' ? 'instant' : 'smooth'
-      })
-    }
+    if (!sc || !el) return
+    const isSub = !id.startsWith('sec-')
+    const headerHeight = isSub ? (crumbRef.current?.getBoundingClientRect().height ?? 0) : 0
+    const offset = el.getBoundingClientRect().top - sc.getBoundingClientRect().top - headerHeight
+    // 矩形用视口像素，scrollTop 用布局像素。设置页支持独立界面缩放。
+    sc.scrollTo({ top: sc.scrollTop + offset / sc.currentCSSZoom, behavior: 'instant' })
+    spy()
   }
 
-  // 滚动联动：吸顶判定与高亮联动解耦——分区顶越过内容区顶即算吸住（1px 阈值防抖），
-  // 点锚点平滑滚动途中（spyLock）也实时更新，面包屑条不滞后；探针落在滚动区顶部
-  // 往下 72px 处，取最后一个已越线的 section 得出高亮；命中的分区若挂了子锚点，
-  // 再对子块求一遍，得出子锚点高亮
+  // 高亮和吸顶标题都根据同一个分区更新；1px 容差处理非整数缩放的滚动取整。
   const spy = () => {
     const sc = scrollEl()
-    if (!sc) return
+    if (!sc?.clientHeight) return
     const mainTop = sc.getBoundingClientRect().top
-    let stuck: string | null = null
+    let current: (typeof NAV)[number] = NAV[0]
+    let sectionTop = mainTop
     for (const n of NAV) {
-      const el = document.getElementById(n.id)
-      if (el && el.getBoundingClientRect().top - mainTop < -1) stuck = n.id
+      const top = document.getElementById(n.id)?.getBoundingClientRect().top
+      if (top === undefined || top > mainTop + 1) continue
+      current = n
+      sectionTop = top
     }
-    setStuckId(stuck)
-    if (spyLock.current) return
-    const probe = mainTop + 72
-    let cur: string = NAV[0].id
+    const stuck = sectionTop < mainTop - 1
+    const probe =
+      mainTop + (stuck ? (crumbRef.current?.getBoundingClientRect().height ?? 0) : 0) + 1
     let sub = ''
-    for (const n of NAV) {
-      const el = document.getElementById(n.id)
-      if (el && el.getBoundingClientRect().top <= probe) cur = n.id
-    }
-    const curNav = NAV.find((n) => n.id === cur)
-    if (curNav && 'sub' in curNav) {
-      for (const s of curNav.sub) {
+    if ('sub' in current) {
+      for (const s of current.sub) {
         const el = document.getElementById(s.id)
         if (el && el.getBoundingClientRect().top <= probe) sub = s.id
       }
     }
-    setActive(cur)
+    setActive(current.id)
     setActiveSub(sub)
+    setShowCrumb(stuck)
   }
 
   // 滚动层在 page-keep 上（不在 .set-main 上），原生监听它才收得到滚动事件。
@@ -2056,11 +2030,22 @@ export function SettingsPane({
   spyRef.current = spy
   useEffect(() => {
     const sc = scrollEl()
-    if (!sc) return
+    const main = mainRef.current
+    if (!sc || !main) return
     const handler = () => spyRef.current()
+    const updateViewport = () => {
+      if (!sc.clientHeight) return
+      main.style.setProperty('--settings-viewport-height', `${sc.clientHeight}px`)
+      handler()
+    }
+    const observer = new ResizeObserver(updateViewport)
+    observer.observe(sc)
     sc.addEventListener('scroll', handler, { passive: true })
-    handler()
-    return () => sc.removeEventListener('scroll', handler)
+    updateViewport()
+    return () => {
+      observer.disconnect()
+      sc.removeEventListener('scroll', handler)
+    }
   }, [])
 
   /** 目录树的一层：根或任一展开节点的子目录（children 在展开时才拉，勾选与手动输入共用同一份路径列表） */
@@ -2160,17 +2145,15 @@ export function SettingsPane({
         >
           {/* 吸顶面包屑放进滚动内容顶部，sticky top-0 对 page-keep 生效；
               aria-hidden：分区与子分类信息左栏导航高亮已有，读屏不必念两遍 */}
-          {stuckNav ? (
-            <div className="set-bar" aria-hidden="true">
-              <span className="crumb">{stuckNav.label}</span>
-              {crumbSub ? (
-                <>
-                  <span className="crumb-sep">›</span>
-                  <span className="crumb-cur">{crumbSub}</span>
-                </>
-              ) : null}
-            </div>
-          ) : null}
+          <div ref={crumbRef} className="set-bar" data-visible={showCrumb} aria-hidden="true">
+            <span className="crumb">{activeNav?.label}</span>
+            {crumbSub ? (
+              <>
+                <span className="crumb-sep">›</span>
+                <span className="crumb-cur">{crumbSub}</span>
+              </>
+            ) : null}
+          </div>
 
           {/* 横向滚动兜底层：只包各分区，.set-bar 留在它外面 —— 这一层在窄窗才
               开 overflow-x，而任何 overflow 非 visible 的元素都会成为最近滚动容器，

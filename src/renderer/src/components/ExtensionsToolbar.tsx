@@ -12,10 +12,12 @@ import { Tooltip } from './ui/Tooltip'
 
 export function ExtensionsToolbar({
   onOpen,
-  onMusic
+  onMusic,
+  activeId
 }: {
   onOpen: (id: string) => void
   onMusic?: () => void
+  activeId?: string | null
 }) {
   const client = useAuth((state) => state.client)
   const plugins = useOrderedPlugins()
@@ -45,24 +47,30 @@ export function ExtensionsToolbar({
         {pinned
           .filter(({ canOpen }) => canOpen)
           .slice(0, 5)
-          .map(({ entry }) => (
-            <Tooltip key={entry.entryPath} content={entry.name}>
-              <button
-                className="extension-tool"
-                type="button"
-                aria-label={`打开已固定扩展：${entry.name}`}
-                onClick={() => onOpen(entry.id)}
-              >
-                <ExtIcon
-                  icon={entry.icon}
-                  name={entry.name}
-                  tone={entry.tone}
-                  source="installed"
-                  size={18}
-                />
-              </button>
-            </Tooltip>
-          ))}
+          .map(({ entry }) => {
+            const returnToMusic = entry.id === activeId ? onMusic : undefined
+            return (
+              <Tooltip key={entry.entryPath} content={returnToMusic ? '返回音乐' : entry.name}>
+                <button
+                  className="extension-tool"
+                  type="button"
+                  aria-current={returnToMusic ? 'page' : undefined}
+                  aria-label={
+                    returnToMusic ? `返回音乐：${entry.name}` : `打开已固定扩展：${entry.name}`
+                  }
+                  onClick={returnToMusic ?? (() => onOpen(entry.id))}
+                >
+                  <ExtIcon
+                    icon={entry.icon}
+                    name={entry.name}
+                    tone={entry.tone}
+                    source="installed"
+                    size={18}
+                  />
+                </button>
+              </Tooltip>
+            )
+          })}
       </div>
       <Popover className="relative">
         <Tooltip content="扩展">
