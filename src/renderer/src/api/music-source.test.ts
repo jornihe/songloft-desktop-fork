@@ -6,6 +6,7 @@ import {
   LEGACY_NETEASE_SOURCE,
   discoverMusicSource,
   getSourceDailyPlaylist,
+  getSourceRoamSongs,
   onlineTrackKey,
   prepareMusicSourceTrack,
   searchMusicSource,
@@ -36,6 +37,26 @@ function mockClient() {
 }
 
 describe('在线音源插件', () => {
+  it('按当前提供者取漫游，过滤重复歌曲和别的来源', async () => {
+    const { client, request } = mockClient()
+    request
+      .mockResolvedValueOnce({ songIds: [4, 5, 5, 6] })
+      .mockResolvedValueOnce({ id: 5, type: 'remote', plugin_entry_path: provider.entryPath })
+      .mockResolvedValueOnce({ id: 6, type: 'remote', plugin_entry_path: 'other' })
+    const songs = await getSourceRoamSongs(
+      client,
+      { ...provider, roam: true },
+      [{ id: 4 } as Song],
+      signal
+    )
+    expect(songs.map(({ id }) => id)).toEqual([5])
+    expect(request).toHaveBeenNthCalledWith(
+      1,
+      '/jsplugin/qq-music/music-source/roam',
+      expect.objectContaining({ method: 'POST', body: { excludeSongIds: [4] } })
+    )
+  })
+
   it('仅接入声明受支持能力的插件，并兼容旧版网易云插件', async () => {
     const { client, request } = mockClient()
     const plugin = toPlugin({

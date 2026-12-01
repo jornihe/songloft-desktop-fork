@@ -63,6 +63,7 @@ export const navItems = [
   { id: 'library', label: '曲库', icon: 'i-library' },
   { id: 'playlists', label: '歌单', icon: 'i-list-music' },
   { id: 'radio', label: '电台', icon: 'i-radio' },
+  { id: 'roam', label: '漫游', icon: 'i-compass' },
   { id: 'remote', label: '远程播放', icon: 'i-cast' },
   { id: 'liked', label: '我的收藏', icon: 'i-heart' },
   { id: 'recent', label: '最近播放', icon: 'i-clock' }

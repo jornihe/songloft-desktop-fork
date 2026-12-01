@@ -49,6 +49,15 @@ export async function searchNetease(client: ApiClient, keyword: string, signal: 
   return songs
 }
 
+export async function listNeteaseRadio(client: ApiClient, signal: AbortSignal) {
+  const { songs } = await client.request<{ songs: NeteaseTrack[] }>(ROUTE + '/radio', {
+    signal,
+    timeoutMs: 10_000,
+    serviceLoginError: LOGIN_REQUIRED
+  })
+  return songs
+}
+
 export async function prepareNeteaseTrack(
   client: ApiClient,
   track: NeteaseTrack,

@@ -420,6 +420,36 @@ describe('切歌竞态', () => {
 })
 
 describe('播放结束 / 暂停 / 清空队列', () => {
+  it('漫游到队尾时接入音源的下一批歌曲', async () => {
+    const extend = vi.fn(async () => [song(2), song(3)])
+    await playerCore.getState().playSongs([song(1)], 0, { type: 'roam', key: 'qq' }, extend)
+    media.emit('playing')
+    media.emit('ended')
+    await flush()
+    expect(extend).toHaveBeenCalledTimes(1)
+    expect(playerCore.getState().queue.map(({ id }) => id)).toEqual([1, 2, 3])
+    expect(playerCore.getState().currentSong()?.id).toBe(2)
+    expect(playerCore.getState().context).toEqual({ type: 'roam', key: 'qq' })
+  })
+
+  it('切到另一份队列时作废漫游的在途结果', async () => {
+    let complete!: (songs: Song[]) => void
+    const extend = vi.fn(
+      (_queue: Song[], _signal: AbortSignal) =>
+        new Promise<Song[]>((resolve) => {
+          complete = resolve
+        })
+    )
+    await playerCore.getState().playSongs([song(1)], 0, { type: 'roam', key: 'qq' }, extend)
+    const pending = playerCore.getState().next()
+    await playerCore.getState().playSongs([song(5)])
+    complete([song(2)])
+    await pending
+    expect(extend.mock.calls[0]?.[1].aborted).toBe(true)
+    expect(playerCore.getState().queue.map(({ id }) => id)).toEqual([5])
+    expect(playerCore.getState().currentSong()?.id).toBe(5)
+  })
+
   it('ended 推进到下一首并重新挂 src', async () => {
     await playerCore.getState().playSongs([song(1), song(2)], 0, null)
     media.emit('playing')

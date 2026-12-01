@@ -49,6 +49,7 @@ export type NativeRoute =
   | { name: 'library'; focus?: LibraryFocus; source?: 'local' | 'remote' }
   | { name: 'folders'; path: string }
   | { name: 'radio' }
+  | { name: 'roam' }
   | { name: 'remote' }
   | { name: 'local' }
   | { name: 'favorites'; period?: 'week' }

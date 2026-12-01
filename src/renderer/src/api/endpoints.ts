@@ -130,14 +130,6 @@ export function getSongs(client: ApiClient, query: SongQuery): Promise<SongListR
  */
 const LIST_TIMEOUT_MS = 90_000
 
-/** 随机取一批歌（首页「随机播放」用）；参数与 /songs 同款（type 支持逗号组合） */
-export function getRandomSongs(client: ApiClient, query: SongQuery): Promise<SongListResponse> {
-  return client.request<SongListResponse>('/songs/random', {
-    query: songQuery(query),
-    timeoutMs: LIST_TIMEOUT_MS
-  })
-}
-
 export function getSongIds(client: ApiClient, query: SongQuery): Promise<number[]> {
   return client
     .request<{ ids: number[]; total: number }>('/songs/ids', {

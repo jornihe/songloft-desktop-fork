@@ -6,7 +6,7 @@ import { findCurrentLine } from '@shared/lyric'
 import { isLocalFileSong } from '@shared/local-file'
 import type { PlayMode, Song as ServerSong } from '@shared/types'
 
-import { getGithubProxy, getHttpProxy, getRandomSongs } from './api/endpoints'
+import { getGithubProxy, getHttpProxy } from './api/endpoints'
 import { AlbumPage } from './components/AlbumPage'
 import { ArtistPage } from './components/ArtistPage'
 import { BigScreen } from './components/BigScreen'
@@ -22,6 +22,7 @@ import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/
 import { PlayerBar } from './components/PlayerBar'
 import { SearchPane } from './components/SearchPane'
 import { RemotePlaybackPane } from './components/RemotePlaybackPane'
+import { RoamPane } from './components/RoamPane'
 import { TodayPlaybackPane } from './components/TodayPlaybackPane'
 import { useFrequentPlaylists } from './lib/use-frequent-playlists'
 import { useTodayPlayback } from './lib/use-today-playback'
@@ -377,19 +378,6 @@ export function App() {
   }
   const onLike = () => {
     if (curSong) toggleSongFavorite(curSong)
-  }
-
-  // 首页「随机播放」：/songs/random 拉 200 首直接起播
-  const playRandom = () => {
-    const client = useAuth.getState().client
-    if (!client) return
-    void getRandomSongs(client, { limit: 200 })
-      .then((res) => {
-        if (res.songs.length) {
-          return usePlayer.getState().playSongs(res.songs, 0, { type: 'random', key: 'random' })
-        }
-      })
-      .catch(() => undefined)
   }
 
   /*
@@ -925,7 +913,6 @@ export function App() {
                         musicSources={musicSources}
                         todayTrack={todayPlayback.tracks[0]?.song}
                         frequentPlaylists={frequentPlaylists}
-                        onRandom={playRandom}
                         onNavigate={navigate}
                         onOpenPlaylist={openPlaylist}
                       />
@@ -956,6 +943,17 @@ export function App() {
                         active={surface === 'native' && slot === 'playlists'}
                         onOpen={openPlaylist}
                         onBack={closePlaylist}
+                      />
+                    </div>
+                  ) : null}
+                  {authed && visitedSlots.has('roam') ? (
+                    <div
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+                      data-hidden={slot !== 'roam' ? 'true' : undefined}
+                    >
+                      <RoamPane
+                        active={surface === 'native' && slot === 'roam'}
+                        musicSources={musicSources}
                       />
                     </div>
                   ) : null}

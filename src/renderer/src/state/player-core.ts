@@ -91,6 +91,8 @@ import { hlsChannel, isHlsUrl, supportsHls } from './hls-source'
 
 const EMPTY_LYRIC: ParsedLyric = { lines: [], synced: false, meta: {}, offset: 0 }
 
+type QueueExtension = (playedQueue: Song[], signal: AbortSignal) => Promise<Song[]>
+
 export interface PlayerState {
   queue: Song[]
   /** 播放顺序：非随机模式下是 0..n-1，随机模式下是洗牌后的下标序列 */
@@ -121,7 +123,12 @@ export interface PlayerState {
   context: PlaybackContext | null
 
   currentSong: () => Song | null
-  playSongs: (songs: Song[], startIndex?: number, context?: PlaybackContext | null) => Promise<void>
+  playSongs: (
+    songs: Song[],
+    startIndex?: number,
+    context?: PlaybackContext | null,
+    extendQueue?: QueueExtension
+  ) => Promise<void>
   playSong: (song: Song, context?: PlaybackContext | null) => Promise<void>
   toggle: () => Promise<void>
   pause: () => void
@@ -556,6 +563,16 @@ function cancelPendingSwitch(): void {
 }
 
 export const playerCore = create<PlayerState>((set, get) => {
+  let extendQueue: QueueExtension | undefined
+  let queueRequest: AbortController | undefined
+
+  function cancelQueueRequest(): void {
+    if (!queueRequest) return
+    queueRequest.abort()
+    queueRequest = undefined
+    set({ buffering: false, status: null })
+  }
+
   /**
    * 给「这一次尝试」上表：预算内还没出声就算这个音源不行（判据是 `playing`，不是 `canplay`
    * ——有数据不等于真的响起来了）。
@@ -950,6 +967,7 @@ export const playerCore = create<PlayerState>((set, get) => {
     if (!client) return
     const { queue, order, cursor, playMode } = get()
     if (playMode === 'single' || cursor < 0 || order.length <= 1) return
+    if (extendQueue && cursor + 1 >= order.length) return
     const nextCursor = cursor + 1 >= order.length ? 0 : cursor + 1
     const next = queue[order[nextCursor]]
     if (!next) return
@@ -1049,7 +1067,7 @@ export const playerCore = create<PlayerState>((set, get) => {
    * 那等于原地打转。
    */
   async function step(direction: 1 | -1, auto: boolean, force = false): Promise<void> {
-    const { order, cursor, queue, playMode } = get()
+    const { order, cursor, queue, playMode, context } = get()
     if (order.length === 0) return
 
     // 用户自己点的上一首/下一首：这一下不算「自动跳」，连续失败的计数重新开始
@@ -1062,6 +1080,36 @@ export const playerCore = create<PlayerState>((set, get) => {
     }
 
     let nextCursor = cursor + direction
+    if (extendQueue && nextCursor >= order.length) {
+      if (queueRequest) return
+      const request = new AbortController()
+      queueRequest = request
+      set({ buffering: true, status: '正在获取下一批漫游歌曲…', error: null })
+      try {
+        const songs = await extendQueue(queue, request.signal)
+        const current = get()
+        if (request.signal.aborted || current.context !== context || current.cursor !== cursor)
+          return
+        const next = appendToQueue(current, songs)
+        const song = next.queue[next.order[nextCursor]]
+        if (!song) throw new Error('暂无更多漫游歌曲')
+        set({ ...next, cursor: nextCursor })
+        await startSong(song, context)
+      } catch (error) {
+        if (!request.signal.aborted && get().context === context)
+          set({
+            playing: castBridge ? get().playing : !audio.paused && !audio.ended,
+            error: error instanceof Error ? error.message : '暂时无法继续漫游'
+          })
+      } finally {
+        if (queueRequest === request) {
+          queueRequest = undefined
+          if (get().status === '正在获取下一批漫游歌曲…') set({ buffering: false, status: null })
+        }
+      }
+      return
+    }
+    cancelQueueRequest()
     /* 放完队尾接回队首：三档模式都接着放（曾经还有一档「顺序播放」是播完就停，那一档已去掉） */
     if (nextCursor >= order.length) nextCursor = 0
     if (nextCursor < 0) nextCursor = order.length - 1
@@ -1198,8 +1246,10 @@ export const playerCore = create<PlayerState>((set, get) => {
       return song ? songInfoOf(song) : null
     },
 
-    playSongs: async (songs, startIndex = 0, context = null) => {
+    playSongs: async (songs, startIndex = 0, context = null, extension) => {
       if (songs.length === 0) return
+      cancelQueueRequest()
+      extendQueue = extension
       // 用户挑的歌单/歌曲：这是一轮新的播放，接着上一轮「全放不出来」的账不该算到它头上
       consecutiveFailures = 0
       const mode = get().playMode
@@ -1214,6 +1264,10 @@ export const playerCore = create<PlayerState>((set, get) => {
     },
 
     toggle: async () => {
+      if (queueRequest) {
+        get().pause()
+        return
+      }
       if (get().cursor < 0) {
         // 队列空：让调用方决定放什么，这里只提示
         return
@@ -1277,6 +1331,7 @@ export const playerCore = create<PlayerState>((set, get) => {
 
     // 用户按下暂停 = 此刻不要自动放歌：退避中的那次换源一并作废（见 pause 事件的说明）
     pause: () => {
+      cancelQueueRequest()
       if (castBridge) {
         castBridge.pause()
         set({ playing: false })
@@ -1423,6 +1478,7 @@ export const playerCore = create<PlayerState>((set, get) => {
      *   设置的，缺陷正是这么来的；它现在也调用这个动作。
      */
     setPlayMode: (mode) => {
+      cancelQueueRequest()
       const { queue, cursor, order } = get()
       const currentIndex = cursor >= 0 && cursor < order.length ? order[cursor] : -1
       const nextOrder = orderForMode(mode, queue.length, currentIndex)
@@ -1450,6 +1506,7 @@ export const playerCore = create<PlayerState>((set, get) => {
     removeFromQueue: (indexes) => {
       const before = get()
       const next = removeQueueIndexes(before, indexes)
+      if (next.removedCurrent) cancelQueueRequest()
       if (!next.removedCurrent) {
         set({ queue: next.queue, order: next.order, cursor: next.cursor })
         return
@@ -1514,6 +1571,8 @@ export const playerCore = create<PlayerState>((set, get) => {
     },
 
     clearQueue: () => {
+      cancelQueueRequest()
+      extendQueue = undefined
       // 队列没了就没有「下一首」可预热，退避中的换源也不该再发生
       cancelPendingSwitch()
       resetPrefetch()
@@ -1547,6 +1606,7 @@ export const playerCore = create<PlayerState>((set, get) => {
       const { queue, order, context } = get()
       const cursor = order.indexOf(index)
       if (cursor < 0) return
+      cancelQueueRequest()
       // 用户自己点的：撤掉上一首的定时器与待发生的换源，连续失败的账也不带过去
       clearSourceTimer()
       cancelPendingSwitch()
@@ -1584,6 +1644,8 @@ export const playerCore = create<PlayerState>((set, get) => {
     },
 
     restoreQueue: (songs, index, context, position = null) => {
+      cancelQueueRequest()
+      extendQueue = undefined
       if (songs.length === 0) return
       const settings = useSettings.getState().settings
       /*

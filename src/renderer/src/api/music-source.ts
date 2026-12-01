@@ -3,7 +3,13 @@ import { isNeteaseDailyPlaylist } from '@shared/playlist'
 import type { Playlist, Song } from '@shared/types'
 import { ApiError, type ApiClient } from './client'
 import { getSong } from './endpoints'
-import { getNeteaseQuality, NETEASE_PLUGIN, prepareNeteaseTrack, searchNetease } from './netease'
+import {
+  getNeteaseQuality,
+  listNeteaseRadio,
+  NETEASE_PLUGIN,
+  prepareNeteaseTrack,
+  searchNetease
+} from './netease'
 
 export type MusicSource = {
   entryPath: string
@@ -11,6 +17,7 @@ export type MusicSource = {
   protocol: 'music-source' | 'netease-legacy'
   search: boolean
   daily: boolean
+  roam?: boolean
 }
 
 export type OnlineTrack = {
@@ -32,7 +39,8 @@ export const LEGACY_NETEASE_SOURCE: MusicSource = {
   name: '网易云音乐',
   protocol: 'netease-legacy',
   search: true,
-  daily: true
+  daily: true,
+  roam: true
 }
 
 function route(source: Pick<MusicSource, 'entryPath'>): string {
@@ -61,16 +69,18 @@ export async function discoverMusicSource(
       version?: number
       search?: boolean
       daily?: boolean
+      roam?: boolean
     }>(route(identity), { signal, timeoutMs: 2500, serviceLoginError: 'login_required' })
     if (
       capabilities?.version === 1 &&
-      (capabilities.search === true || capabilities.daily === true)
+      (capabilities.search === true || capabilities.daily === true || capabilities.roam === true)
     )
       return {
         ...identity,
         protocol: 'music-source',
         search: capabilities.search === true,
-        daily: capabilities.daily === true
+        daily: capabilities.daily === true,
+        ...(capabilities.roam === true ? { roam: true } : {})
       }
   } catch {
     signal.throwIfAborted()
@@ -182,6 +192,57 @@ export async function getSourceDailyPlaylist(
       : (await client.request<{ playlistId?: number }>(route(source) + '/daily', options))
           ?.playlistId
   return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : undefined
+}
+
+export async function getSourceRoamSongs(
+  client: ApiClient,
+  source: MusicSource,
+  previous: Song[],
+  signal: AbortSignal
+): Promise<Song[]> {
+  const excludeSongIds = previous.slice(-50).map((song) => song.id)
+  const used = new Set(excludeSongIds)
+  let response: { songIds?: number[] }
+  try {
+    response = await client.request(route(source) + '/roam', {
+      method: 'POST',
+      body: { excludeSongIds },
+      signal,
+      timeoutMs: 18_000,
+      serviceLoginError: 'login_required'
+    })
+  } catch (error) {
+    if (
+      source.protocol !== 'netease-legacy' ||
+      !(error instanceof ApiError) ||
+      error.status !== 404
+    )
+      throw error
+    const sourceIds = new Set(previous.map((song) => sourceTrackId(source, song)))
+    const tracks = await listNeteaseRadio(client, signal)
+    const prepared = await Promise.allSettled(
+      tracks
+        .filter((track) => !sourceIds.has(String(track.id)))
+        .slice(0, 6)
+        .map((track) => prepareNeteaseTrack(client, track, signal))
+    )
+    signal.throwIfAborted()
+    const songs = prepared.flatMap((result) =>
+      result.status === 'fulfilled' ? [result.value] : []
+    )
+    const failure = prepared.find((result) => result.status === 'rejected')
+    if (!songs.length && failure) throw failure.reason
+    return songs
+  }
+  const ids = Array.isArray(response?.songIds) ? response.songIds : []
+  const distinct = [...new Set(ids)]
+    .filter((id) => Number.isSafeInteger(id) && id > 0 && !used.has(id))
+    .slice(0, 10)
+  const songs = await Promise.all(distinct.map((id) => getSong(client, id)))
+  signal.throwIfAborted()
+  return songs.filter(
+    (song) => song.type === 'remote' && song.plugin_entry_path === source.entryPath
+  )
 }
 
 export function isLegacyDailyPlaylist(

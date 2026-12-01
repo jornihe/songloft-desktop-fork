@@ -130,7 +130,6 @@ export function HomePane({
   musicSources,
   todayTrack,
   frequentPlaylists,
-  onRandom,
   onNavigate,
   onOpenPlaylist
 }: {
@@ -138,7 +137,6 @@ export function HomePane({
   musicSources: MusicSourceChoice
   todayTrack?: Song
   frequentPlaylists: Playlist[]
-  onRandom: () => void
   onNavigate: (route: NativeRoute) => void
   onOpenPlaylist: (id: number) => void
 }) {
@@ -318,15 +316,7 @@ export function HomePane({
       <PageHeading
         className="home-head"
         title="首页"
-        actions={
-          <>
-            <MusicSourceSelect {...musicSources} />
-            <button type="button" className="btn-solid" onClick={onRandom}>
-              <Icon name="i-shuffle" />
-              随机播放
-            </button>
-          </>
-        }
+        actions={<MusicSourceSelect {...musicSources} />}
       />
       <div className="home-feature-grid" role="group" aria-label="快捷入口">
         {features.map((feature) => (
