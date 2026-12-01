@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { isMiotReceiver } from '@shared/dlna'
 import type { Song } from '@shared/types'
 import type { ApiClient } from '@/api/client'
 import { getSong } from '@/api/endpoints'
@@ -84,7 +85,9 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
       ...devices.map((device) => ({
         protocol: 'dlna' as const,
         key: 'dlna:' + device.id,
-        name: device.name,
+        name: isMiotReceiver(device)
+          ? device.name.replace(/^Songloft 小爱音箱\s*·\s*(?=\S)/iu, '')
+          : device.name,
         device
       }))
     ],
@@ -213,7 +216,7 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
           <option value="">选择设备</option>
           {targets.map((entry) => (
             <option key={entry.key} value={entry.key}>
-              {entry.name} · {entry.protocol === 'miot' ? '智能音箱直推' : 'DLNA'}
+              {entry.protocol === 'dlna' ? `${entry.name} · DLNA` : entry.name}
             </option>
           ))}
         </select>
