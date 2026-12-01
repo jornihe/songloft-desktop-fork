@@ -49,7 +49,13 @@ export function AlbumPage({ route, active = true }: { route: AlbumRoute; active?
   const album = route.album
   const albumLabel = album || UNKNOWN_ALBUM
 
-  const data = useEntitySongs({ kind: 'album', album, artist: route.artist, local })
+  const data = useEntitySongs({
+    kind: 'album',
+    album,
+    artist: route.artist,
+    local,
+    songIds: route.songIds
+  })
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
   const currentId = usePlayer((s) => {

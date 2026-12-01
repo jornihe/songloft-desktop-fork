@@ -128,8 +128,12 @@ function StoreCard({
             {installing ? '安装中…' : act.label}
           </button>
         ) : (
-          <span className="ext-badge flex-none">
-            <Icon name={act.icon} className="h-3 w-3" />
+          <span
+            className={
+              act.icon === 'i-check' ? 'ext-btn primary pointer-events-none' : 'ext-badge flex-none'
+            }
+          >
+            <Icon name={act.icon} className={act.icon === 'i-check' ? undefined : 'h-3 w-3'} />
             {act.label}
           </span>
         )}

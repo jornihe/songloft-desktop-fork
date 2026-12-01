@@ -2,6 +2,7 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Reac
 import type { ApiClient } from '@/api/client'
 import { getPlaylistSongs } from '@/api/endpoints'
 import { InfiniteFoot, useInfinite } from '@/lib/infinite'
+import { localWeekStart, nextLocalDay, useLocalDay, withinPeriod } from '@/lib/local-calendar'
 import { markFresh, useStaleReload } from '@/lib/stale'
 import { useSelectAllShortcut } from '@/lib/use-select-all-shortcut'
 import { useSongRows } from '@/lib/use-song-rows'
@@ -48,7 +49,10 @@ function sourceOf(song: Song): Exclude<Source, 'all'> {
   return song.type === 'remote' ? 'remote' : 'server'
 }
 
-class FavoritesBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+class FavoritesBoundary extends Component<
+  { children: ReactNode; title: string },
+  { failed: boolean }
+> {
   state = { failed: false }
 
   static getDerivedStateFromError() {
@@ -59,7 +63,7 @@ class FavoritesBoundary extends Component<{ children: ReactNode }, { failed: boo
     if (!this.state.failed) return this.props.children
     return (
       <section className="content on min-h-full" data-pane="liked">
-        <h1 className="vh-title text-head font-bold text-ink">我的收藏</h1>
+        <h1 className="vh-title text-head font-bold text-ink">{this.props.title}</h1>
         <p className="text-ink-3 text-ui" role="alert">
           收藏页加载失败。
         </p>
@@ -75,18 +79,37 @@ class FavoritesBoundary extends Component<{ children: ReactNode }, { failed: boo
   }
 }
 
-export function LikedPane({ active = true }: { active?: boolean }) {
+export function LikedPane({
+  active = true,
+  weekOnly = false
+}: {
+  active?: boolean
+  weekOnly?: boolean
+}) {
+  const title = weekOnly ? '最近收藏' : '我的收藏'
   return (
-    <FavoritesBoundary>
-      <FavoritesContent active={active} />
+    <FavoritesBoundary title={title}>
+      <FavoritesContent active={active} title={title} weekOnly={weekOnly} />
     </FavoritesBoundary>
   )
 }
 
-function FavoritesContent({ active }: { active: boolean }) {
+function FavoritesContent({
+  active,
+  title,
+  weekOnly
+}: {
+  active: boolean
+  title: string
+  weekOnly: boolean
+}) {
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   const favoritePaths = useSettings((s) => s.settings.favoriteLocalPaths)
+  const favoriteLocalAddedAt = useSettings((s) => s.settings.favoriteLocalAddedAt)
+  const day = useLocalDay()
+  const weekStart = localWeekStart(day)
+  const end = nextLocalDay(day)
   const localFiles = useLocalFiles((s) => s.songs)
   const current = usePlayer((s) => s.currentSong()?.id)
   const { view, choose } = usePaneView('liked')
@@ -141,11 +164,23 @@ function FavoritesContent({ active }: { active: boolean }) {
   const remote = client && catalog?.client === client ? catalog.songs : EMPTY
   const songs = useMemo(() => {
     const localPaths = new Set(favoritePaths)
-    return [
+    const combined = [
       ...localFiles.filter((song) => song.file_path && localPaths.has(song.file_path)),
       ...remote
     ]
-  }, [favoritePaths, localFiles, remote])
+    if (!weekOnly) return combined
+    return combined
+      .map((song) => ({
+        song,
+        time:
+          isLocalFileSong(song) && song.file_path
+            ? favoriteLocalAddedAt[song.file_path]
+            : Date.parse(song.playlist_added_at ?? '')
+      }))
+      .filter(({ time }) => withinPeriod(time, weekStart, end))
+      .sort((a, b) => b.time - a.time)
+      .map(({ song }) => song)
+  }, [favoritePaths, localFiles, remote, weekOnly, favoriteLocalAddedAt, weekStart, end])
   const counts = useMemo(() => {
     const sources = { all: songs.length, server: 0, remote: 0, local: 0 }
     const artists = new Set<string>()
@@ -225,11 +260,11 @@ function FavoritesContent({ active }: { active: boolean }) {
     <section className="content on relative min-h-full gap-3.5" data-pane="liked">
       <header className="vhead flex items-center justify-between gap-3">
         <div>
-          <h1 className="vh-title text-head font-bold text-ink">我的收藏</h1>
+          <h1 className="vh-title text-head font-bold text-ink">{title}</h1>
           <p className="vh-sub mt-1 text-label text-ink-3">
             {loading && !songs.length
               ? '正在读取收藏…'
-              : `共 ${counts.sources.all} 首 · ${counts.artists} 位艺术家 · ${counts.genres} 种曲风`}
+              : `${weekOnly ? '本周' : '共'} ${counts.sources.all} 首 · ${counts.artists} 位艺术家 · ${counts.genres} 种曲风`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -348,7 +383,7 @@ function FavoritesContent({ active }: { active: boolean }) {
             />
           ) : !loading ? (
             <p className="text-ui text-ink-3" role="status">
-              这里还没有收藏的歌曲。
+              {weekOnly ? '本周还没有收藏的歌曲。' : '这里还没有收藏的歌曲。'}
             </p>
           ) : null}
           {picked.length > 1 ? (

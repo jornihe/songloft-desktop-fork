@@ -64,6 +64,8 @@ export interface Song {
   is_live: boolean
   is_video: boolean
   added_at: string
+  /** 歌单成员接口返回的加入时间。 */
+  playlist_added_at?: string | null
   updated_at: string
 }
 

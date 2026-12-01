@@ -51,13 +51,14 @@ export type NativeRoute =
   | { name: 'radio' }
   | { name: 'remote' }
   | { name: 'local' }
-  | { name: 'favorites' }
+  | { name: 'favorites'; period?: 'week' }
   | { name: 'recent' }
+  | { name: 'today-playback' }
   | { name: 'search' }
   | { name: 'playlists' }
   | { name: 'playlist'; id: number }
-  | { name: 'artist'; artist: string; local?: boolean }
-  | { name: 'album'; album: string; artist?: string; local?: boolean }
+  | { name: 'artist'; artist: string; local?: boolean; songIds?: number[] }
+  | { name: 'album'; album: string; artist?: string; local?: boolean; songIds?: number[] }
   | { name: 'settings' }
 
 /** 曲库那一页的四种内容（共用 `MusicPanes.tsx` 的 LibraryPane） */

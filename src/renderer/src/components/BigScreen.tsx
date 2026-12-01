@@ -807,14 +807,10 @@ export function BigScreen({
               showRoman={showRoman}
             />
           ) : (
-            <div className="flex h-full w-full max-w-[1240px] flex-col relative">
-              {/* 双栏网格：左列 = 封面 + 信息（略窄），右列 = 歌词（略宽、整列占满高度）。
-                items-stretch 而不是 items-center —— 歌词列要拿到整列高度才能 flex-1 撑满；
-                左列自己在内部 justify-center 居中，信息块长高不会再牵动右栏。
-                间距与内边距按容器宽度收放；顶部不留白（贴住窗口上沿，把高度让给歌词），
-                底部留白随窗口高度 clamp(8px,2vh,20px)。 */}
+            <div className="relative flex h-full w-full flex-col">
+              {/* 左右两列等宽，各自在播放键一侧居中。歌词列保留独立的滚动空间。 */}
               <div
-                className="big-swiper relative z-1 grid w-full min-w-0 min-h-0 flex-1 grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)] items-stretch gap-[clamp(32px,5vw,80px)] px-9 pb-[clamp(8px,2vh,20px)] @max-[1000px]/big:gap-[clamp(24px,3.6vw,52px)] @max-[1000px]/big:px-7 @max-[820px]/big:grid-cols-[minmax(0,0.94fr)_minmax(0,1.06fr)] @max-[820px]/big:gap-5 @max-[820px]/big:px-5 @max-[820px]/big:pb-2"
+                className="big-swiper big-player-columns relative z-1 grid w-full min-w-0 min-h-0 flex-1 items-stretch"
                 style={
                   {
                     transform: `translateX(${dragX * 0.18}px)`,
@@ -960,11 +956,11 @@ export function BigScreen({
                 </div>
                 {/* 右栏：整列只放歌词 —— 没有固定信息栏，歌词从列顶铺到列底，
                   拖动落点因此恒在整列垂直正中（原来它被信息条往下压了一段）。 */}
-                <div className="flex min-h-0 min-w-0 flex-col">
+                <div className="big-lyrics-column flex min-h-0 min-w-0 flex-col items-center">
                   {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
                     （flex-1 + overflow-y-auto，细滚动条）。当前行 accent / ink 放大；
                     其余行按距离分相邻 / 远两档（LYRIC_TONE），远近分明又都读得清。
-                    限宽 720 防止超宽窗里一行拉太长，窄窗字号/行距再降一档。
+                    歌词框在右半侧居中，宽度随窗口收放。
                     字号比例：当前行 32 / 非当前行 22（≈1.45 倍）把焦点压到正在唱的那句，
                     两档都整体降了一档 —— 非当前行的上限 22 恒定小于歌名（clamp 20→38），
                     层级从头到尾都是「歌名 > 歌词」，窄窗也一样（下限 14 < 歌名下限 20）；
@@ -975,7 +971,7 @@ export function BigScreen({
                       回中按钮挂在滚动容器外，不随内容滚也不被 mask 淡掉。
                     ★ 拖动时不再画落点虚线（2026-11-28 用户要求）：落点仍是「容器垂直正中」
                       那一行，只是不再有横线提示 —— 拖动时高亮行本身就在正中，即所见落点。 */}
-                  <div className="relative flex min-h-0 max-w-[720px] flex-1 flex-col">
+                  <div className="relative flex min-h-0 w-full max-w-105 flex-1 flex-col">
                     <div
                       ref={lyricsRef}
                       role="slider"
@@ -1146,7 +1142,7 @@ export function BigScreen({
             /* 大屏不定稿轨道底色：未填充段透明，只留 accent 填充线（2026-11-28 用户定稿） */
             noTrack
           />
-          <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
+          <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] h-14 pb-0 pt-1.5 px-4">
             <div className="ctrl-left items-center flex gap-2.5 min-w-0">
               {/* 左下角「收起」：与左上角那颗同一份外观与动作（EXIT_BTN），
                   摆在收藏左边 —— 收起是「离开这个页面」的动作，跟收藏一起放左边，
@@ -1167,13 +1163,15 @@ export function BigScreen({
                 </Tooltip>
               ) : null}
             </div>
-            <div className="ctrl-mid [&_.divider]:bg-line [&_.divider]:h-4 [&_.divider]:mx-1 [&_.divider]:my-0 [&_.divider]:w-[1px] items-center flex gap-1.5">
-              <Tooltip content="点击轮换播放模式">
-                <button className={ICON_BTN} onClick={onMode}>
-                  <Icon name={MODES[mode].icon} />
-                </button>
-              </Tooltip>
-              <span className="divider"></span>
+            <div className="ctrl-mid relative flex items-center gap-1.5">
+              <div className="absolute right-full mr-1.5 flex items-center gap-1.5">
+                <Tooltip content="点击轮换播放模式">
+                  <button className={ICON_BTN} onClick={onMode}>
+                    <Icon name={MODES[mode].icon} />
+                  </button>
+                </Tooltip>
+                <span aria-hidden="true" className="bg-line mx-1 h-4 w-px"></span>
+              </div>
               <Tooltip content="上一首">
                 <button className={ICON_BTN} onClick={onPrev}>
                   <Icon name="i-prev" />

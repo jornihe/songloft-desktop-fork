@@ -19,6 +19,7 @@ import { rowAddedAt, rowDuration, rowFormat, songToRow, type LibraryRow } from '
 import { buildSongUrl } from '@/lib/url'
 import { useDlna } from './dlna'
 import { playerCore } from './player-core'
+import { recordPlaylistListen } from './playlist-listens'
 import { useAuth } from './useAuth'
 import { toast } from './useToasts'
 
@@ -69,12 +70,14 @@ type Session =
       queue: QueueItem[]
       index: number
       songId: number
+      sourcePlaylistId?: number
       status?: DlnaStatus
     }
   | {
       target: Speaker
       client: ApiClient
       playlistId: number
+      sourcePlaylistId?: number
       initialKey: string
       tracks: Map<number, QueueItem>
       playingKey?: string | null
@@ -315,7 +318,16 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
         })
         if (accountKey() === account) {
           const tracks = new Map(songIds.map((id, offset) => [id, queue[offset]]))
-          set({ session: { target, client, playlistId, initialKey: queue[index].key, tracks } })
+          set({
+            session: {
+              target,
+              client,
+              playlistId,
+              sourcePlaylistId,
+              initialKey: queue[index].key,
+              tracks
+            }
+          })
         }
       } else {
         const requested = await resolveTrack(client, queue[index])
@@ -325,7 +337,7 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
         if (session?.target.protocol === 'miot') await stopSession(session)
         if (accountKey() !== account) return
         const media = castMedia(requested, target.device)
-        const nextSession = { target, queue, index, songId: requested.id }
+        const nextSession = { target, queue, index, songId: requested.id, sourcePlaylistId }
         startingDlna = true
         set({ session: nextSession })
         const status = await window.songloft.cast.start({
@@ -369,7 +381,12 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
     const { session, busy } = get()
     if (!session || busy) return
     if ('queue' in session && (action === 'next' || action === 'previous')) {
-      await get().start(session.target, session.index + (action === 'next' ? 1 : -1), session.queue)
+      await get().start(
+        session.target,
+        session.index + (action === 'next' ? 1 : -1),
+        session.queue,
+        session.sourcePlaylistId
+      )
       return
     }
     set({ busy: true })
@@ -391,9 +408,12 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
   }
 }))
 
-function recordRemoteTrack(item: QueueItem): void {
+function recordRemoteTrack(item: QueueItem, sourcePlaylistId?: number): void {
   const { account, recent } = useRemotePlayback.getState()
   if (!account || account !== accountKey()) return
+  if (sourcePlaylistId !== undefined) {
+    recordPlaylistListen(sourcePlaylistId, item.libraryId ?? item.id)
+  }
   const next = [
     { ...item, playedAt: Date.now() },
     ...recent.filter((entry) => entry.key !== item.key)
@@ -437,7 +457,7 @@ export function subscribeRemotePlayback(): () => void {
       }
       if (item && data.state === 'playing' && key !== lastSpeakerTrack) {
         lastSpeakerTrack = key
-        recordRemoteTrack(item)
+        recordRemoteTrack(item, session.sourcePlaylistId)
       }
     } catch {
       // 短时离线时，保留已确认的历史并等待下一次状态。
@@ -471,7 +491,7 @@ export function subscribeRemotePlayback(): () => void {
       const key = track ? JSON.stringify([status.deviceId, status.owner, track.key]) : null
       if (track && key !== lastDlnaTrack) {
         lastDlnaTrack = key
-        recordRemoteTrack(track)
+        recordRemoteTrack(track, item && session ? session.sourcePlaylistId : undefined)
       }
     }
     if (!session || !('queue' in session)) return
@@ -482,7 +502,7 @@ export function subscribeRemotePlayback(): () => void {
     if (status.owner !== 'remote-queue' || status.deviceId !== session.target.device.id) return
     useRemotePlayback.setState({ session: { ...session, status } })
     if (status.completed && session.index + 1 < session.queue.length)
-      void start(session.target, session.index + 1, session.queue)
+      void start(session.target, session.index + 1, session.queue, session.sourcePlaylistId)
   })
   return () => {
     closed = true

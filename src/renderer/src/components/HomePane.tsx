@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { LibraryStats, Song } from '@shared/types'
-import { isNeteaseDailyPlaylist, playlistGroup } from '@shared/playlist'
+import type { LibraryStats, Playlist, Song } from '@shared/types'
+import { songCoverUrl } from '@shared/metadata'
+import { isLocalDailyPlaylist, isNeteaseDailyPlaylist } from '@shared/playlist'
 import { getLibraryStats, getSong, getSongs } from '@/api/endpoints'
 import { markFresh, useStaleReload } from '@/lib/stale'
 import { resolveRecentSongs } from '@/lib/recent'
+import { useSongInfo } from '@/state/song-info'
+import { enrichSongsForDisplay } from '@/state/song-metadata'
 import { useAuth } from '@/state/useAuth'
 import { useSettings } from '@/state/useSettings'
 import { FAVORITE_PLAYLIST_ID, regularPlaylists, usePlaylists } from '@/state/usePlaylists'
-import { usePlayer } from '@/state/usePlayer'
 import type { NativeRoute } from '@/state/useUi'
 import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 
 const PREVIEW_LIMIT = 4
+const RAIL_LIMIT = 6
 const coverOf = (song: Song) => song.cover_url || song.source_cover_url || undefined
 
-type PreviewLayout = 'covers' | 'artists' | 'tracks'
+type PreviewLayout = 'covers' | 'albums' | 'artists'
 
 function OverviewSection({
   title,
@@ -68,7 +71,6 @@ function OverviewItem({
   layout: PreviewLayout
   onClick: () => void
 }) {
-  const track = layout === 'tracks'
   return (
     <li className="min-w-0">
       <button
@@ -76,11 +78,11 @@ function OverviewItem({
         className="home-preview-item"
         data-layout={layout}
         onClick={onClick}
-        title={name}
+        data-tip={name}
       >
         <span className="home-preview-art">
           <Icon name={icon} />
-          {cover ? <CoverImg raw={cover} width={track ? 128 : 420} /> : null}
+          {cover ? <CoverImg raw={cover} width={layout === 'artists' ? 256 : 420} /> : null}
         </span>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-ink truncate text-ui font-semibold">{name}</span>
@@ -112,7 +114,7 @@ function HomeFeature({
       </span>
       <span className="home-feature-content">
         <strong>{label}</strong>
-        {caption ? <span title={caption}>{caption}</span> : null}
+        {caption ? <span data-tip={caption}>{caption}</span> : null}
       </span>
     </button>
   )
@@ -120,11 +122,15 @@ function HomeFeature({
 
 export function HomePane({
   active = true,
+  todayTrack,
+  frequentPlaylists,
   onRandom,
   onNavigate,
   onOpenPlaylist
 }: {
   active?: boolean
+  todayTrack?: Song
+  frequentPlaylists: Playlist[]
   onRandom: () => void
   onNavigate: (route: NativeRoute) => void
   onOpenPlaylist: (id: number) => void
@@ -174,7 +180,7 @@ export function HomePane({
         for (const song of songs ?? []) {
           if (!song.album?.trim() || found.has(song.album)) continue
           found.set(song.album, song)
-          if (found.size === PREVIEW_LIMIT) break
+          if (found.size === RAIL_LIMIT) break
         }
         setAlbums([...found.values()])
         markFresh('home:catalog')
@@ -199,28 +205,37 @@ export function HomePane({
     [playlists]
   )
   const artists = useMemo(() => {
-    const played = new Map<string, { name: string; cover?: string; songs: number }>()
+    const played = new Map<string, { name: string; cover?: string; songIds: number[] }>()
     for (const song of recent) {
       if (!song.artist?.trim() || song.type === 'radio') continue
       const existing = played.get(song.artist)
       played.set(song.artist, {
         name: song.artist,
         cover: existing?.cover || coverOf(song),
-        songs: (existing?.songs ?? 0) + 1
+        songIds: [...(existing?.songIds ?? []), song.id]
       })
     }
-    return [...played.values()].sort((a, b) => b.songs - a.songs).slice(0, PREVIEW_LIMIT)
+    return [...played.values()]
+      .sort((a, b) => b.songIds.length - a.songIds.length)
+      .slice(0, RAIL_LIMIT)
   }, [recent])
 
   const libraryRoute = { name: 'library' } as const
   const albumsRoute = { name: 'library', focus: { view: 'albums' } } as const
   const artistsRoute = { name: 'library', focus: { view: 'artists' } } as const
   const playlistsRoute = { name: 'playlists' } as const
-  const recentRoute = { name: 'recent' } as const
   const favoriteRoute = { name: 'favorites' } as const
-  const localDaily = userPlaylists.find((item) => playlistGroup(item) === 'daily')
+  const weeklyFavoriteRoute = { name: 'favorites', period: 'week' } as const
+  const localDaily = userPlaylists.find(isLocalDailyPlaylist)
   const neteaseDaily = userPlaylists.find(isNeteaseDailyPlaylist)
-  const latestTrack = recent[0]
+  const latestTrack = todayTrack
+  const cachedLatestCover = useSongInfo((s) =>
+    latestTrack ? songCoverUrl(s.byId[latestTrack.id]) : ''
+  )
+  const latestCover = songCoverUrl(latestTrack) || cachedLatestCover
+  useEffect(() => {
+    if (active && latestTrack && !latestCover) void enrichSongsForDisplay([latestTrack])
+  }, [active, latestTrack, latestCover])
   const features = [
     ...(neteaseDaily
       ? [
@@ -245,18 +260,18 @@ export function HomePane({
         ]
       : []),
     {
-      label: '我的收藏',
-      caption: favoriteCount ? `${favoriteCount} 首收藏歌曲` : undefined,
+      label: '最近收藏',
+      caption: '本周收藏的歌曲',
       cover: favoriteSongs?.cover_url ?? undefined,
       icon: 'i-heart',
-      activate: () => onNavigate(favoriteRoute)
+      activate: () => onNavigate(weeklyFavoriteRoute)
     },
     {
-      label: '最近播放',
-      caption: latestTrack?.title,
-      cover: latestTrack ? coverOf(latestTrack) : undefined,
+      label: '今日播放',
+      caption: latestTrack?.title ?? '今天还没有播放',
+      cover: latestCover,
       icon: 'i-play',
-      activate: () => onNavigate(recentRoute)
+      activate: () => onNavigate({ name: 'today-playback' })
     }
   ]
   const totals = [
@@ -302,15 +317,21 @@ export function HomePane({
       </div>
       <div className="home-preview-sections">
         <OverviewSection
-          title="我的歌单"
+          title="常听歌单"
           layout="covers"
-          empty="还没有歌单"
+          empty="近 30 天暂无歌单播放记录"
           more={() => onNavigate(playlistsRoute)}
         >
-          {userPlaylists.slice(0, PREVIEW_LIMIT).map((entry) => (
+          {frequentPlaylists.slice(0, PREVIEW_LIMIT).map((entry) => (
             <OverviewItem
               key={entry.id}
-              name={entry.name}
+              name={
+                isNeteaseDailyPlaylist(entry)
+                  ? '每日推荐'
+                  : isLocalDailyPlaylist(entry)
+                    ? '本地日推'
+                    : entry.name
+              }
               meta={`${entry.song_count} 首`}
               cover={entry.cover_url ?? undefined}
               icon="i-list-music"
@@ -319,68 +340,44 @@ export function HomePane({
             />
           ))}
         </OverviewSection>
-        <div className="home-preview-secondary">
-          <OverviewSection
-            title="最近加入的专辑"
-            layout="covers"
-            empty="暂无新专辑"
-            more={() => onNavigate(albumsRoute)}
-          >
-            {albums.map((song) => (
-              <OverviewItem
-                key={song.id}
-                name={song.album!}
-                meta={song.artist ?? undefined}
-                icon="i-disc"
-                layout="covers"
-                cover={coverOf(song)}
-                onClick={() =>
-                  onNavigate({
-                    name: 'library',
-                    focus: { view: 'album', album: song.album! },
-                    source: 'local'
-                  })
-                }
-              />
-            ))}
-          </OverviewSection>
-          <OverviewSection
-            title="常听艺术家"
-            layout="artists"
-            empty="暂无播放记录"
-            more={() => onNavigate(artistsRoute)}
-          >
-            {artists.map(({ name, cover }) => (
-              <OverviewItem
-                key={name}
-                name={name}
-                cover={cover}
-                icon="i-user"
-                layout="artists"
-                onClick={() =>
-                  onNavigate({ name: 'library', focus: { view: 'artist', artist: name } })
-                }
-              />
-            ))}
-          </OverviewSection>
-        </div>
         <OverviewSection
-          title="最近播放"
-          layout="tracks"
-          empty="暂无播放记录"
-          more={() => onNavigate(recentRoute)}
+          title="最近加入的专辑"
+          layout="albums"
+          empty="暂无新专辑"
+          more={() => onNavigate(albumsRoute)}
         >
-          {recent.slice(0, PREVIEW_LIMIT).map((song, index) => (
+          {albums.map((song) => (
             <OverviewItem
               key={song.id}
-              name={song.title}
+              name={song.album!}
               meta={song.artist ?? undefined}
+              icon="i-disc"
+              layout="albums"
               cover={coverOf(song)}
-              icon="i-play"
-              layout="tracks"
-              onClick={() => {
-                void usePlayer.getState().playSongs(recent, index, { type: 'recent', key: 'home' })
-              }}
+              onClick={() =>
+                onNavigate({
+                  name: 'library',
+                  focus: { view: 'album', album: song.album! },
+                  source: 'local'
+                })
+              }
+            />
+          ))}
+        </OverviewSection>
+        <OverviewSection
+          title="常听艺术家"
+          layout="artists"
+          empty="暂无播放记录"
+          more={() => onNavigate(artistsRoute)}
+        >
+          {artists.map(({ name, cover, songIds }) => (
+            <OverviewItem
+              key={name}
+              name={name}
+              cover={cover}
+              icon="i-user"
+              layout="artists"
+              onClick={() => onNavigate({ name: 'artist', artist: name, songIds })}
             />
           ))}
         </OverviewSection>

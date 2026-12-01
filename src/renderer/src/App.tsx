@@ -22,6 +22,9 @@ import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/
 import { PlayerBar } from './components/PlayerBar'
 import { SearchPane } from './components/SearchPane'
 import { RemotePlaybackPane } from './components/RemotePlaybackPane'
+import { TodayPlaybackPane } from './components/TodayPlaybackPane'
+import { useFrequentPlaylists } from './lib/use-frequent-playlists'
+import { useTodayPlayback } from './lib/use-today-playback'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
 import { PlaylistMetaModal } from './components/ui/PlaylistMetaModal'
@@ -240,6 +243,10 @@ export function App() {
   const authBaseUrl = useAuth((s) => s.baseUrl)
   const authed = authStatus === 'authenticated'
   const slot = slotOf(route)
+  const frequentPlaylists = useFrequentPlaylists()
+  const todayPlayback = useTodayPlayback(
+    surface === 'native' && (slot === 'home' || slot === 'today-playback')
+  )
   /*
    * 免登录是纯本地播放器：读后端的页面一律让开，落回曲库的「本地」那一份。
    * ★ 引导期间（booting）**不动**：那时还不知道有没有会话，先判成「未登录」就会把已登录
@@ -284,6 +291,7 @@ export function App() {
    */
   const lastLibraryRoute = useRef<LibraryRoute>({ name: 'library' })
   const lastPlaylistsRoute = useRef<PlaylistRoute>({ name: 'playlists' })
+  const lastFavoritePeriod = useRef<'week' | undefined>(undefined)
   /* 实体页各自一槽：从歌手页点进专辑页时，歌手页仍要按「上一位歌手」渲染（保活不失忆） */
   const lastArtistRoute = useRef<Extract<EntityRoute, { name: 'artist' }>>({
     name: 'artist',
@@ -295,6 +303,7 @@ export function App() {
   })
   if (isLibraryRoute(route)) lastLibraryRoute.current = route
   if (isPlaylistRoute(route)) lastPlaylistsRoute.current = route
+  if (route.name === 'favorites') lastFavoritePeriod.current = route.period
   if (isEntityRoute(route) && route.name === 'artist') lastArtistRoute.current = route
   if (isEntityRoute(route) && route.name === 'album') lastAlbumRoute.current = route
   // 设置页的状态源 = 主进程 config.json；改完立即回写并刷新（见 useSettingsPane）
@@ -892,6 +901,8 @@ export function App() {
                 <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content:not([data-pane='pl-detail'])]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
                   <Sidebar
                     active={navIdOf(route)}
+                    frequentPlaylists={frequentPlaylists}
+                    activePlaylistId={route.name === 'playlist' ? route.id : undefined}
                     onChange={(id) => navigate(routeOfNav(id))}
                     onOpenPlaylist={openPlaylist}
                   />
@@ -909,6 +920,8 @@ export function App() {
                     >
                       <HomePane
                         active={surface === 'native' && slot === 'home'}
+                        todayTrack={todayPlayback.tracks[0]?.song}
+                        frequentPlaylists={frequentPlaylists}
                         onRandom={playRandom}
                         onNavigate={navigate}
                         onOpenPlaylist={openPlaylist}
@@ -956,7 +969,11 @@ export function App() {
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'favorites' ? 'true' : undefined}
                     >
-                      <LikedPane active={surface === 'native' && slot === 'favorites'} />
+                      <LikedPane
+                        key={lastFavoritePeriod.current ?? 'all'}
+                        active={surface === 'native' && slot === 'favorites'}
+                        weekOnly={lastFavoritePeriod.current === 'week'}
+                      />
                     </div>
                   ) : null}
                   {visitedSlots.has('recent') ? (
@@ -965,6 +982,11 @@ export function App() {
                       data-hidden={slot !== 'recent' ? 'true' : undefined}
                     >
                       <RecentPane active={surface === 'native' && slot === 'recent'} />
+                    </div>
+                  ) : null}
+                  {slot === 'today-playback' ? (
+                    <div className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+                      <TodayPlaybackPane {...todayPlayback} />
                     </div>
                   ) : null}
                   {visitedSlots.has('search') ? (

@@ -247,16 +247,14 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
         </button>
       </div>
       {session ? (
-        <div className="flex flex-wrap items-center gap-2 text-ui" aria-label="远程播放控制">
-          <span className="text-ink-2">{session.target.name}</span>
-          {'queue' in session && session.status?.preparing ? (
-            <span role="status" className="text-ink-3">
-              正在准备音频…
-            </span>
-          ) : null}
+        <div
+          className="flex flex-wrap items-center gap-2 text-ui"
+          aria-label="远程播放控制"
+          role="group"
+        >
           <button
             type="button"
-            className="ext-btn"
+            className="ext-btn primary"
             disabled={busy}
             onClick={() => void control('previous')}
           >
@@ -264,7 +262,7 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
           </button>
           <button
             type="button"
-            className="ext-btn"
+            className={busy ? 'btn-solid is-off' : 'btn-solid'}
             disabled={busy}
             onClick={() => void control('toggle')}
           >
@@ -272,7 +270,7 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
           </button>
           <button
             type="button"
-            className="ext-btn"
+            className="ext-btn primary"
             disabled={busy}
             onClick={() => void control('next')}
           >
@@ -280,12 +278,17 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
           </button>
           <button
             type="button"
-            className="ext-btn"
+            className="ext-btn primary"
             disabled={busy}
             onClick={() => void control('stop')}
           >
             停止
           </button>
+          {'queue' in session && session.status?.preparing ? (
+            <span role="status" className="text-ink-3">
+              正在准备音频…
+            </span>
+          ) : null}
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2" aria-label="远程播放列表" role="group">

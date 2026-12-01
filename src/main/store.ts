@@ -175,6 +175,13 @@ function normalizeFavoritePaths(value: unknown): string[] {
   ]
 }
 
+function normalizePlaybackDates(value: unknown): Record<string, number> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  return Object.fromEntries(
+    Object.entries(value).filter(([, time]) => Number.isSafeInteger(time) && time > 0)
+  )
+}
+
 export class ConfigStore {
   private readonly file: string
   private data: ConfigFile
@@ -247,6 +254,9 @@ export class ConfigStore {
           : []
       settings.lastLocalQueue = localQueue
       settings.favoriteLocalPaths = normalizeFavoritePaths(persisted.favoriteLocalPaths)
+      settings.recentSongPlayedAt = normalizePlaybackDates(persisted.recentSongPlayedAt)
+      settings.recentLocalPlayedAt = normalizePlaybackDates(persisted.recentLocalPlayedAt)
+      settings.favoriteLocalAddedAt = normalizePlaybackDates(persisted.favoriteLocalAddedAt)
       const lastLocalQueueIndex = persisted.lastLocalQueueIndex
       settings.lastLocalQueueIndex =
         typeof lastLocalQueueIndex === 'number' &&
@@ -409,6 +419,15 @@ export class ConfigStore {
           patch.favoriteLocalPaths === undefined
             ? data.settings.favoriteLocalPaths
             : normalizeFavoritePaths(patch.favoriteLocalPaths),
+        ...(patch.recentSongPlayedAt !== undefined
+          ? { recentSongPlayedAt: normalizePlaybackDates(patch.recentSongPlayedAt) }
+          : {}),
+        ...(patch.recentLocalPlayedAt !== undefined
+          ? { recentLocalPlayedAt: normalizePlaybackDates(patch.recentLocalPlayedAt) }
+          : {}),
+        ...(patch.favoriteLocalAddedAt !== undefined
+          ? { favoriteLocalAddedAt: normalizePlaybackDates(patch.favoriteLocalAddedAt) }
+          : {}),
         /*
          * uiSettings 是外观的权威，而 IPC 入参不受类型系统保护（它来自页面）：合并之后
          * 过一遍归一，缺项按现有值补、非法档位整键剔除 —— 与读盘那条路同一口径。

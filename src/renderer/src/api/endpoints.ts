@@ -336,7 +336,7 @@ export function getPlaylistPlayHistory(
   client: ApiClient,
   id: number,
   signal?: AbortSignal
-): Promise<{ items: Pick<PlayHistoryEntry, 'played_at' | 'play_count'>[] }> {
+): Promise<{ items: Pick<PlayHistoryEntry, 'song_id' | 'played_at' | 'play_count'>[] }> {
   return client.request('/play-history', {
     query: { context_type: 'playlist', context_key: id },
     signal

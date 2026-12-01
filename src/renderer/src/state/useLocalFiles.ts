@@ -42,9 +42,15 @@ export function setLocalFileFavorite(path: string, favorite: boolean): Promise<v
     const prefs = useSettings.getState()
     const paths = new Set(prefs.settings.favoriteLocalPaths)
     if (favorite === paths.has(path)) return
-    if (favorite) paths.add(path)
-    else paths.delete(path)
-    await prefs.patch({ favoriteLocalPaths: [...paths] })
+    const addedAt = { ...prefs.settings.favoriteLocalAddedAt }
+    if (favorite) {
+      paths.add(path)
+      addedAt[path] = Date.now()
+    } else {
+      paths.delete(path)
+      delete addedAt[path]
+    }
+    await prefs.patch({ favoriteLocalPaths: [...paths], favoriteLocalAddedAt: addedAt })
   })
   favoriteWrites = change.catch(() => {})
   return change

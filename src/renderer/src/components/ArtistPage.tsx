@@ -50,7 +50,7 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
   const local = route.local === true || !authed
   const artist = route.artist
 
-  const data = useEntitySongs({ kind: 'artist', artist, local })
+  const data = useEntitySongs({ kind: 'artist', artist, local, songIds: route.songIds })
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
   const currentId = usePlayer((s) => {
@@ -179,6 +179,7 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
                     name: 'album',
                     album: menuSong.album ?? '',
                     artist: menuSong.artist ?? artist,
+                    songIds: [menuSong.id],
                     local
                   })
               }
@@ -247,6 +248,7 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
                 name: 'album',
                 album: group.name,
                 artist: group.artist || artist,
+                songIds: route.songIds ? group.songs.map((song) => song.id) : undefined,
                 local
               })
             }

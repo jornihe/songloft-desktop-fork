@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { Song, SongQuery } from '@shared/types'
 
-import { getSongs } from '@/api/endpoints'
+import { getSong, getSongs } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLocalFiles } from '@/state/useLocalFiles'
 import { useSongRows } from '@/lib/use-song-rows'
@@ -32,6 +32,10 @@ const ALBUM_LIMIT = 500
 export type EntityKind = 'artist' | 'album'
 
 export type EntitySourceError = 'no-client' | 'failed'
+
+function artistCredit(name: string | null): string {
+  return (name ?? '').normalize('NFKC').trim().toLocaleLowerCase()
+}
 
 export type EntitySongs = {
   /** 原始歌（播放 / 入队要用它） */
@@ -51,10 +55,11 @@ export function useEntitySongs(input: {
   kind: EntityKind
   artist?: string
   album?: string
+  songIds?: number[]
   /** true = 读本机文件（免登录 / 从本地档进入），不发服务器请求 */
   local?: boolean
 }): EntitySongs {
-  const { kind, artist, album, local = false } = input
+  const { kind, artist, album, local = false, songIds } = input
 
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
   const baseUrl = useAuth((s) => s.baseUrl)
@@ -106,6 +111,31 @@ export function useEntitySongs(input: {
         ? { artist: target, limit, sort: 'album', order: 'asc' }
         : { album: target, artist: artist || undefined, limit, sort: 'title', order: 'asc' }
     getSongs(client, query)
+      .then(async (result) => {
+        if (result.songs.length || !artist || token !== seqRef.current) return result
+        // 网络曲目的展示署名有时尚未进入艺术家索引。只接回署名吻合的歌曲。
+        const lookups = await Promise.allSettled([
+          getSongs(
+            client,
+            kind === 'artist' ? { limit, keyword: artist } : { limit, album: target }
+          ).then(({ songs }) => songs),
+          ...(songIds ?? []).map((id) =>
+            getSong(client, id, { timeoutMs: 5000 }).then((song) => [song])
+          )
+        ])
+        const credit = artistCredit(artist)
+        const verified = new Map<number, Song>()
+        for (const lookup of lookups) {
+          if (lookup.status !== 'fulfilled') continue
+          for (const song of lookup.value) {
+            if (song.type === 'radio' || artistCredit(song.artist) !== credit) continue
+            if (kind === 'album' && song.album !== target) continue
+            verified.set(song.id, song)
+          }
+        }
+        const songs = [...verified.values()]
+        return { songs, total: songs.length }
+      })
       .then((res) => {
         if (token !== seqRef.current) return
         setFetched(res.songs)
@@ -120,7 +150,7 @@ export function useEntitySongs(input: {
         setLoading(false)
       })
     // key 已经覆盖 artist/album/local/baseUrl；client 换实例（重新登录）也重拉
-  }, [key, attempt, local, target, kind, artist, limit, client])
+  }, [key, attempt, local, target, kind, artist, limit, client, songIds])
 
   /** 本机来源：按歌手 / 专辑名精确过滤收件箱（大小写不敏感没必要 —— 是同一份元数据写回来的） */
   const localFiltered = useMemo(() => {

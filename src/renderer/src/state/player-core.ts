@@ -81,6 +81,7 @@ import {
 } from './playback-policy'
 import { orderForMode } from './play-order'
 import { appendToQueue, insertNextToQueue, removeQueueIndexes } from './queue-ops'
+import { recordPlaylistListen } from './playlist-listens'
 import { resourceContext, useAuth } from './useAuth'
 import { getLocalLyric } from './local-lyrics'
 import { songInfoOf, useSongInfo } from './song-info'
@@ -372,17 +373,36 @@ async function loadLyrics(song: Song): Promise<{ parsed: ParsedLyric; failed: bo
 
 /* ─────────────────────── 最近播放（本地）─────────────────────── */
 
+function rememberPlaybackTimes(
+  keys: Array<string | number>,
+  previous: Record<string, number>,
+  current: string | number
+): Record<string, number> {
+  const retained: Record<string, number> = { [current]: Date.now() }
+  for (const key of keys) {
+    if (key !== current && Number.isFinite(previous[key])) retained[key] = previous[key]
+  }
+  return retained
+}
+
 function rememberRecent(songId: number): void {
   const { settings, patch } = useSettings.getState()
   const next = [songId, ...settings.recentSongIds.filter((id) => id !== songId)].slice(0, 200)
-  void patch({ recentSongIds: next })
+  void patch({
+    recentSongIds: next,
+    recentSongPlayedAt: rememberPlaybackTimes(next, settings.recentSongPlayedAt, songId)
+  })
 }
 
 /** 本地文件（id 为负）出声后记路径：与服务器歌曲的最近播放分开存，互不污染 */
 function rememberLocalRecent(song: Song): void {
   if (song.id >= 0 || !song.file_path) return
   const { settings, patch } = useSettings.getState()
-  void patch({ recentLocalPaths: rememberLocalPath(settings.recentLocalPaths, song.file_path) })
+  const next = rememberLocalPath(settings.recentLocalPaths, song.file_path)
+  void patch({
+    recentLocalPaths: next,
+    recentLocalPlayedAt: rememberPlaybackTimes(next, settings.recentLocalPlayedAt, song.file_path)
+  })
 }
 
 /* ─────────────────────── 系统媒体控件 ─────────────────────── */
@@ -567,7 +587,10 @@ export const playerCore = create<PlayerState>((set, get) => {
     const client = useAuth.getState().client
     if (client && song.id > 0) {
       void reportPlayed(client, song.id, { type: 'play', context: ctx }).catch(() => undefined)
-      if (!live) rememberRecent(song.id)
+      if (!live) {
+        rememberRecent(song.id)
+        if (ctx?.type === 'playlist') recordPlaylistListen(Number(ctx.key), song.id)
+      }
     } else {
       rememberLocalRecent(song)
     }

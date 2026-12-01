@@ -21,6 +21,7 @@ export type SlotName =
   | 'library'
   | 'favorites'
   | 'recent'
+  | 'today-playback'
   | 'search'
   | 'playlists'
   | 'artist'
@@ -34,6 +35,7 @@ export const SLOT_ORDER: readonly SlotName[] = [
   'remote',
   'favorites',
   'recent',
+  'today-playback',
   'search',
   'playlists',
   'artist',
@@ -57,6 +59,8 @@ export function slotOf(route: NativeRoute): SlotName {
       return 'favorites'
     case 'recent':
       return 'recent'
+    case 'today-playback':
+      return 'today-playback'
     case 'search':
       return 'search'
     case 'playlists':
@@ -87,6 +91,7 @@ export function navIdOf(route: NativeRoute): PaneId {
     case 'favorites':
       return 'liked'
     case 'recent':
+    case 'today-playback':
       return 'recent'
     case 'search':
       return 'search'
@@ -145,6 +150,8 @@ export function restorableOf(route: NativeRoute): RestorablePane | null {
       return 'liked'
     case 'recent':
       return 'recent'
+    case 'today-playback':
+      return null
     case 'playlists':
     case 'playlist':
       return 'playlists'

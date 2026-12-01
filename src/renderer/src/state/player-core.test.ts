@@ -214,7 +214,10 @@ describe('起播：地址与状态落到媒体元素上', () => {
     media.emit('playing')
     await flush()
 
-    expect(patchSpy).toHaveBeenCalledWith({ recentLocalPaths: ['/music/夜曲.flac'] })
+    expect(patchSpy).toHaveBeenCalledWith({
+      recentLocalPaths: ['/music/夜曲.flac'],
+      recentLocalPlayedAt: { '/music/夜曲.flac': expect.any(Number) }
+    })
     expect(settingsStub.recentSongIds).toEqual([])
   })
 
@@ -237,7 +240,10 @@ describe('起播：地址与状态落到媒体元素上', () => {
     media.emit('playing')
     await flush()
 
-    expect(patchSpy).toHaveBeenCalledWith({ recentSongIds: [1] })
+    expect(patchSpy).toHaveBeenCalledWith({
+      recentSongIds: [1],
+      recentSongPlayedAt: { 1: expect.any(Number) }
+    })
   })
 
   it('本地文件有内嵌/同名歌词时直接解析本地文本，不问后端', async () => {

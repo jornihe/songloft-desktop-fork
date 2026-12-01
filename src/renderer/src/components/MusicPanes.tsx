@@ -23,6 +23,7 @@ import { useLibrary } from '@/state/useLibrary'
 import { isDeletablePlaylist, usePlaylists } from '@/state/usePlaylists'
 import {
   isFavoritePlaylist,
+  isLocalDailyPlaylist,
   isNeteaseDailyPlaylist,
   isUserPlaylist,
   playlistGroup
@@ -1800,6 +1801,11 @@ export function PlaylistsPane({
         pl: p,
         key: String(p.id),
         name: p.name,
+        displayName: isLocalDailyPlaylist(p)
+          ? '本地日推'
+          : isNeteaseDailyPlaylist(p)
+            ? '每日推荐'
+            : undefined,
         desc: p.description ?? '',
         meta: `${p.song_count} 首`,
         coverUrl: p.cover_url ?? undefined,
@@ -1813,11 +1819,15 @@ export function PlaylistsPane({
     // 「显示隐藏」关着时不渲染隐藏卡（数据可能仍带着：store.load 的 includeHidden 口径由这里兜）
     return showHidden ? items : items.filter((c) => !c.hid)
   }, [playlists, showHidden, favoriteTagId])
-  const filteredCards = cards.filter((card) =>
-    card.name.toLocaleLowerCase().includes(playlistSearch.trim().toLocaleLowerCase())
+  // 本地日推从首页进入，详情仍读完整的歌单数据。
+  const listedCards = cards.filter((card) => !isLocalDailyPlaylist(card.pl))
+  const search = playlistSearch.trim().toLocaleLowerCase()
+  const filteredCards = listedCards.filter(
+    (card) =>
+      card.name.toLocaleLowerCase().includes(search) ||
+      card.displayName?.toLocaleLowerCase().includes(search)
   )
   const playlistGroups = [
-    { id: 'daily', title: '本地每日推荐' },
     { id: 'favorite', title: '我的收藏' },
     { id: 'synced', title: '导入与同步' },
     { id: 'other', title: '其他歌单' }
@@ -1832,7 +1842,7 @@ export function PlaylistsPane({
   )
   const plMenuCard = plMenu ? (cards.find((c) => c.key === plMenu.key) ?? null) : null
 
-  const totalSongs = cards.reduce((total, card) => total + card.pl.song_count, 0)
+  const totalSongs = listedCards.reduce((total, card) => total + card.pl.song_count, 0)
 
   const toggleSel = (id: number) => {
     setSelected((s) => {
@@ -1957,7 +1967,6 @@ export function PlaylistsPane({
         key={detail.key}
         playlist={{
           ...detail,
-          displayName: isNeteaseDailyPlaylist(detail.pl) ? '每日推荐' : undefined,
           songCount: detail.pl.song_count
         }}
         pinned={detail.pinned}
@@ -2007,7 +2016,7 @@ export function PlaylistsPane({
             <div className={V_SUB}>
               {authStatus !== 'authenticated'
                 ? '未连接服务器'
-                : `${cards.length} 个歌单 · 共 ${totalSongs} 首`}
+                : `${listedCards.length} 个歌单 · 共 ${totalSongs} 首`}
             </div>
           </div>
           <div className="vh-acts items-center flex flex-none gap-2">
@@ -2084,7 +2093,7 @@ export function PlaylistsPane({
           <b>未连接服务器</b>
           <span>歌单保存在服务器上，先从侧栏「连接服务器」登录</span>
         </div>
-      ) : cards.length === 0 ? (
+      ) : listedCards.length === 0 ? (
         <div className={LIB_EMPTY}>
           <Icon name="i-list-music" />
           <b>还没有歌单</b>
@@ -2097,17 +2106,10 @@ export function PlaylistsPane({
       ) : (
         <div className="flex flex-col gap-4">
           {playlistGroups
-            .filter(
-              (group) => group.cards.length || (group.id === 'favorite' && !playlistSearch.trim())
-            )
+            .filter((group) => group.cards.length > 0)
             .map((group) => (
               <section aria-label={group.title} key={group.id} className="flex flex-col gap-2">
                 <h2 className="text-ink text-ui font-semibold">{group.title}</h2>
-                {!group.cards.length ? (
-                  <p className="text-ink-3 text-label">
-                    打开歌单后点击「收藏歌单」，即可在这里找到。
-                  </p>
-                ) : null}
                 <div className="pl-grid grid grid-cols-[repeat(auto-fill,minmax(min(100%,210px),1fr))] gap-2">
                   {group.cards.map((p) => (
                     <div
@@ -2182,8 +2184,8 @@ export function PlaylistsPane({
                           </span>
                         ) : null}
                       </div>
-                      <div className="min-w-0" title={p.name}>
-                        <b>{p.name}</b>
+                      <div className="min-w-0" data-tip={p.displayName ?? p.name}>
+                        <b>{p.displayName ?? p.name}</b>
                         <span>{p.meta}</span>
                       </div>
                     </div>

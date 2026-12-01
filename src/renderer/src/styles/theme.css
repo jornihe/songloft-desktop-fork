@@ -716,6 +716,25 @@
    压过 `.icon{16px}`，迁移后这条对应到 utility 就被层序吃掉了。
    放进 utilities 层后，选择器特异性 0,2,0 > 0,1,0，恢复原行为。 */
 @layer components {
+  .big-player-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(20px, 4vw, 76px);
+    padding-block-end: clamp(8px, 1.5vh, 16px);
+  }
+
+  .big-lyrics-column {
+    padding-block-end: clamp(0px, 2.5vh, 22px);
+  }
+
+  @container big (max-width: 820px) {
+    .big-player-columns {
+      gap: calc(var(--spacing) * 5);
+    }
+    .big-lyrics-column {
+      padding-block-end: 0;
+    }
+  }
+
   .home-overview {
     container-type: inline-size;
   }
@@ -774,8 +793,7 @@
     min-width: 36rem;
   }
 
-  .home-preview-sections,
-  .home-preview-secondary {
+  .home-preview-sections {
     display: grid;
     gap: calc(var(--spacing) * 5);
   }
@@ -786,13 +804,11 @@
     gap: calc(var(--spacing) * 3);
   }
 
-  .home-preview-grid[data-layout='artists'] {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .home-preview-grid[data-layout='tracks'] {
-    grid-template-columns: minmax(0, 1fr);
-    gap: calc(var(--spacing) * 1.5);
+  .home-preview-grid:is([data-layout='albums'], [data-layout='artists']) {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(7rem, 1fr);
+    grid-template-columns: none;
+    overflow-x: auto;
   }
 
   .home-preview-item {
@@ -817,38 +833,12 @@
 
   .home-preview-item[data-layout='artists'] .home-preview-art {
     @apply rounded-full;
-    width: min(100%, 6rem);
-  }
-
-  .home-preview-item[data-layout='tracks'] {
-    @apply hover:bg-surface-2 flex-row items-center p-1;
-  }
-
-  .home-preview-item[data-layout='tracks'] .home-preview-art {
-    @apply h-10 w-10 shrink-0 rounded-md;
+    width: min(100%, 8rem);
   }
 
   @container (min-width: 36rem) {
     .home-preview-grid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-
-    .home-preview-grid[data-layout='tracks'] {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @container (min-width: 62rem) {
-    .home-preview-secondary {
-      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    }
-
-    .home-preview-secondary .home-preview-grid[data-layout='artists'] {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .home-preview-secondary .home-preview-grid[data-layout='artists'] .home-preview-art {
-      width: min(100%, 4rem);
     }
   }
 }

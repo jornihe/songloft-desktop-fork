@@ -187,7 +187,10 @@ export const RESET_PRESERVE_KEYS = [
   'lastPane',
   'recentSongIds',
   'recentLocalPaths',
+  'recentSongPlayedAt',
+  'recentLocalPlayedAt',
   'favoriteLocalPaths',
+  'favoriteLocalAddedAt',
   'githubInstalls',
   'pinnedExtensions',
   // 界面状态（视图档 / 侧栏形态）：同样不是设置页的选项，复位时保留现场

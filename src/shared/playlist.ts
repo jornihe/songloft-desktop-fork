@@ -58,15 +58,20 @@ export function isNeteaseDailyPlaylist(playlist: Pick<Playlist, 'description'>):
   return playlist.description?.trimStart().startsWith('按网易云账号个人日推的顺序') ?? false
 }
 
+export function isLocalDailyPlaylist(playlist: Pick<Playlist, 'description' | 'labels'>): boolean {
+  return (
+    playlist.labels.includes('local_daily') ||
+    (playlist.description?.trimStart().startsWith('本地曲库每日推荐，') ?? false)
+  )
+}
+
 export function playlistGroup(
   playlist: Playlist,
   favoriteTagId: number | null = null
 ): 'daily' | 'favorite' | 'synced' | 'other' {
   if (isFavoritePlaylist(playlist, favoriteTagId)) return 'favorite'
   const description = playlist.description?.trim() ?? ''
-  if (playlist.labels.includes('local_daily') || description.startsWith('本地曲库每日推荐，')) {
-    return 'daily'
-  }
+  if (isLocalDailyPlaylist(playlist)) return 'daily'
   const neteaseSync = /^网易云音乐歌单 ID \d+$/u.test(description)
   if (
     neteaseSync ||
