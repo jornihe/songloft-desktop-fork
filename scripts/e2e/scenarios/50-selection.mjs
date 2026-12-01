@@ -15,7 +15,7 @@
  * 只选 1 首时**不出现**操作条：批量动作对单曲没有意义，那条只会盖住列表最后几行。
  */
 
-import { atLeast, containsAll, exactly } from '../lib/assert.mjs'
+import { atLeast, containsAll, exactly, hasText } from '../lib/assert.mjs'
 import { OPEN_LIBRARY } from './_prelude.mjs'
 
 export default {
@@ -190,6 +190,93 @@ export default {
       title: 'Esc 关闭右键菜单',
       run: "window.__t.key('Escape')",
       expect: { menus: exactly(0) }
+    },
+    {
+      id: 'ctx-artist-menu',
+      title: '再次右键第一行（准备进歌手页）',
+      run: "window.__t.ctx('.lt-row', 0)",
+      expect: { menus: exactly(1) }
+    },
+    {
+      id: 'ctx-artist-open',
+      title: '「查看歌手」→ 歌手页：标题、专辑横带与歌曲列表都在',
+      run: "window.__t.click('.rmenu [role=\"menuitem\"]', '查看歌手')",
+      expect: {
+        menus: exactly(0),
+        entityPane: exactly('artist'),
+        entityTitle: hasText(),
+        entitySubtitle: hasText(),
+        entityAlbumCards: atLeast(1),
+        entityDots: exactly(0),
+        entityListHead: containsAll('歌曲', '首'),
+        entityRows: atLeast(1)
+      }
+    },
+    {
+      id: 'artist-grid',
+      title: '歌手页切缩略图视图：卡片出来、行让位',
+      run: "window.__t.clickLabel('缩略图视图')",
+      expect: { entityCards: atLeast(1), entityRows: exactly(0) }
+    },
+    {
+      id: 'artist-sort-open',
+      title: '打开排序菜单（默认档是音轨顺序）',
+      run: "window.__t.clickLabel('排序方式')",
+      expect: { entitySort: exactly('音轨顺序') }
+    },
+    {
+      id: 'artist-sort-name',
+      title: '改按名称排序：档位文案跟着换，视图不变',
+      run: "window.__t.click('.entity-sort-opt', '名称')",
+      expect: { entitySort: exactly('名称'), entityCards: atLeast(1) }
+    },
+    {
+      id: 'artist-back-to-list',
+      title: '切回列表视图',
+      run: "window.__t.clickLabel('列表视图')",
+      expect: { entityRows: atLeast(1), entityCards: exactly(0) }
+    },
+    {
+      id: 'artist-album-card',
+      title: '点专辑横带第一张 → 专辑页',
+      run: "window.__t.click('.entity-album')",
+      expect: {
+        entityPane: exactly('album'),
+        entityTitle: hasText(),
+        entityListHead: containsAll('曲目', '首'),
+        entityRows: atLeast(1),
+        entityAlbumCards: exactly(0)
+      }
+    },
+    {
+      id: 'album-back',
+      title: '专辑页返回 → 回到歌手页（历史栈）',
+      run: "window.__t.click('.entity-back')",
+      expect: { entityPane: exactly('artist'), entityAlbumCards: atLeast(1) }
+    },
+    {
+      id: 'artist-ctx-album-menu',
+      title: '歌手页歌曲右键（新页面的菜单也要能用）',
+      run: "window.__t.ctx('.lt-row', 0)",
+      expect: { menus: exactly(1), menuItems: containsAll('播放', '查看专辑') }
+    },
+    {
+      id: 'artist-ctx-album-open',
+      title: '「查看专辑」→ 专辑页',
+      run: "window.__t.click('.rmenu [role=\"menuitem\"]', '查看专辑')",
+      expect: { menus: exactly(0), entityPane: exactly('album'), entityRows: atLeast(1) }
+    },
+    {
+      id: 'album-back-again',
+      title: '返回歌手页，再返回曲库（历史逐级退回）',
+      run: "window.__t.click('.entity-back')",
+      expect: { entityPane: exactly('artist') }
+    },
+    {
+      id: 'artist-back-to-library',
+      title: '歌手页返回曲库：列表回到基线',
+      run: "window.__t.click('.entity-back')",
+      expect: { entityPane: exactly(''), rows: atLeast(20) }
     }
   ]
 }

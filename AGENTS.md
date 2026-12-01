@@ -60,7 +60,7 @@ hls.js 只为「Chromium 桌面版不支持 `<audio>` 直接播 HLS」而存在�
 > 现在这套渲染层的事实：
 > * 样式是 **Tailwind 4 原子类 + `styles/theme.css` 的 token 层**（六皮肤 × 明暗）。
 >   没有旧的 `components.css`；要改观感先改 token，而不是在组件里堆任意值。
-> * 外壳是「标题栏 / 两个内容面（原生 + 扩展）/ 播放条」；原生面里 **7 个页面槽**常驻，
+> * 外壳是「标题栏 / 两个内容面（原生 + 扩展）/ 播放条」；原生面里 **9 个页面槽**常驻，
 >   只换 `display`（`.page-keep[data-hidden='true']`）—— 页面组件不许自己读路由，参数由页面槽传。
 > * 逻辑层（`api/`、`state/`、`lib/`）沿用旧实现的行为语义，播放核心仍是
 >   模块级单例媒体元素，`usePlayer` 是唯一出口（无镜像分流）。
@@ -106,6 +106,7 @@ pnpm run check            # ★ 提交前必跑：typecheck + lint + lint:class 
 pnpm run build            # 产出 out/（main + preload + renderer）
 pnpm run e2e              # 全量巡检：10 个场景（先 build；报告在 .e2e/report/）
 pnpm run e2e:smoke        # 打包产物启动冒烟（先 pack:linux；解包 tar.gz 在 Xvfb 里起一次）
+pnpm run perf             # 性能基线（先 build；报告在 .perf/，指标含义见 scripts/perf/README.md）
 pnpm run shots            # 把巡检截图整理成文档用图（docs/screenshots + docs/e2e-walkthrough.png）
 pnpm run shots:baseline   # ★ 重建视觉基线：按语义定位走主要界面，图存 .e2e-baseline/
 pnpm run shots:diff       # ★ 逐页比对基线（TOL 默认 0.5%；差异图落 .e2e-diff/<时间戳>/）
@@ -226,6 +227,8 @@ src/
    │                 随机 = 洗牌 + 当前曲留队首；★ 任何重建 order 的地方都必须走它）/
    │                 hls-source（电台 HLS 的播放通道：hls.js 动态加载 + 失败分类 +
    │                 没 CORS 的源改走主进程中继，见 §5.3、§8.25）/
+   │                 audio-focus（音乐 ↔ 扩展页的音频焦点：后起者胜，见 §8.26）+
+   │                 audio-focus-policy（相位机：纯函数，有单测）/
    │                 usePlayer（真播放器的唯一出口，见 §8.17）/
    │                 local-lyrics（本地歌词文本的中转站：元数据写入、播放器读取）/
    │                 media-commands（托盘 / 媒体键的命令 —— 主窗口这一份）/
@@ -240,6 +243,12 @@ src/
    │                 MusicPanes（曲库 / 收藏 / 歌单 / 最近播放四个 pane 都在这个文件里）/
    │                 LibraryCore（列表外壳，表尾三态：还在加载 / 「加载更多」/ 已经到底）/
    │                 LibraryViews（文件夹树 + 分面浏览）/ PlaylistDetail / SearchPane /
+   │                 ArtistPage / AlbumPage（歌曲右键「查看歌手 / 查看专辑」的落点，
+   │                 共用 EntityPageParts 的头部与 useEntitySongs 数据源；操作区在右上
+   │                 （刷新在左、播放全部最右），列表上方 EntityToolbar 左侧给「歌曲 / 曲目 N 首」、
+   │                 右侧管排序（音轨顺序为默认）与列表 / 缩略图视图；专辑横带无滚动条，
+   │                 EntityAlbumBand 提供鼠标拖拽与按屏分页点（lib/carousel 算页、lib/use-drag-scroll 拖）/
+   │                 SongMenu（新页面复用的歌曲右键菜单；rmenu 只管定位与键盘）/
    │                 SettingsPanel / LoginPage / HomePane / BigScreen（满窗播放）/
    │                 VideoStage（视频画面：把播放核心那颗 <video> 搬进满窗 + 叠当前歌词行）/
    │                 MiniPlayer（迷你条）/ MiniForm（迷你形态的整块内容）/ LyricRow /
@@ -261,7 +270,8 @@ src/
    │    看哪一份由页头那颗「本地 / 电台 / 服务器」切换决定；「服务器」内部那两种看法
    │    （曲库 / 文件夹）是工具条右端的一对图标钮。）
    ├─ components/ui/ 纯展示原语：Button / Icon / ExtIcon / Cover / CoverImg / Select / Slider /
-   │                 Tooltip / ToastHost / StatRow / PlaylistMetaModal / win-host（弹层定位）
+   │                 Tooltip / ToastHost / StatRow / PlaylistMetaModal / win-host（弹层定位）/
+   │                 BrandLockup（顶栏品牌锁形，两个顶栏共用）/ WindowControls（顶栏三颗窗口钮）
    ├─ lib/           纯逻辑（能单测的都在这里，测试与实现同目录 `*.test.ts`）：
    │                 url（资源 URL 拼接）/ color / accent / format / cn（唯一的类名合并出口）/
    │                 responsive（断点判定）/ keyboard（isTypingTarget）/ stale / concurrency /
@@ -271,6 +281,8 @@ src/
    │                 play-all / reorder / dnd / scroll / scrollbar-hover /
    │                 window-role（「我在哪个窗口里」+「我是不是宿主」，见 §8.17）/
    │                 route（路由 → 页面槽 / 侧栏高亮 / lastPane 的映射）/
+   │                 entity（专辑归组 / 音轨号降级排序 / 时长与截断文案，有单测）+
+   │                 use-entity-songs（歌手页 / 专辑页：服务器单次查询或本机文件过滤）/
    │                 shortcuts（全局快捷键的判定）+ use-global-shortcuts（安装点）/
    │                 settings / recent / update-background /
    │                 use-dismiss-on-outside / use-free-drag / use-select-all-shortcut /
@@ -299,7 +311,7 @@ src/
 
 **原生面内部同样是「挂着，只藏不走」**：`state/useUi.ts` 的 `nativeRoute` 是**唯一路由**，
 `navigate(route)` 写路由并把上一页压进 `history`（上限 40），`back()` 就是 Alt+← 的实现。
-`App.tsx` 按「页面槽」挂载：`lib/route.ts` 的 `slotOf(route)` 把 11 条路由并成 7 个
+`App.tsx` 按「页面槽」挂载：`lib/route.ts` 的 `slotOf(route)` 把 13 条路由并成 9 个
 `.page-keep` 容器 + `data-hidden`（首次访问才挂、之后不卸）。于是切页只换「显示哪一槽」，
 页面里的筛选条件 / 排序方式 / 视图模式 / 滚动位置都还是离开时的样子（滚动因此交给每个槽
 自己的 `.page-keep`，共用一个滚动容器会把上一页的 `scrollTop` 带过去）。
@@ -623,12 +635,19 @@ Wayland 下缺的永远是宿主上那份 `.desktop`。
 2. **webviewTag 必须配套加固**：`will-attach-webview` 里把 guest 的 `preload` 删掉、
    `nodeIntegration` 关掉、沙箱与上下文隔离打开。开着 `webviewTag` 而不管它，等于把
    「要不要 Node」交给页面自己声明。
-3. **「活着的 = 当前显示的那个 ∪ 正在播放的那些」**（见 `components/ExtendedMode.tsx` 的
-   `PluginWebView`）。视觉上永远只有
-   一个槽位，实现上是一层栈：切走就销毁。不这样，「某个扩展在后台出声」根本无从存在，
-   播放蒙版也就没意义了。
+3. **画布只挂一个扩展，但「去管理页」不卸载**（见 `components/ExtendedMode.tsx` 的
+   `mountedId` 与 `PluginWebView`）。视觉上永远只有一个槽位；`sel` 回答「现在在看哪一页」，
+   `mountedId` 回答「画布上挂着谁」—— 后者在切到管理页 / 商店时刻意保留，回来只换显隐。
+   只有**切到另一个扩展 / 插件被停用 / 卸载 / 换服务器**才真正销毁重建。
+   ★ 反过来也别做多页保活池：每个 guest 是一个 Chromium 渲染进程，代价按页线性增长。
 4. **webview 必须显式给 display 与尺寸**，否则默认 `inline` 把高度塌成 0，表现为「加载了
    却看不见」。
+5. **扩展页 URL 只在挂载那一次定型**（`useState` 初值，不是 `useMemo`）。`<webview src>`
+   属性一变就会导航 —— 跟 `key` 变是同一件事。决定「要不要换页」的只有调用处给的 key：
+   `entryPath | version | updatedAt | baseUrl`。三条更新通道各自独立、都不重载页面：
+   切页 / 主题 / token。主题走既有桥接推送（`pushTheme` + `globalProps.theme`），
+   token 走 `lib/plugin-host-bridge` 的 `authTokenScript` 注入 `localStorage['songloft-auth']`
+   （后端 `common.js` 的 `buildHeaders()` 每次请求都重读它，已核实）。
 
 **扩展是一个「去处」，不是一排页签**：标题栏上只有左上角那一个「扩展」入口（拼图图标 +
 文字，右侧还带一颗下拉三角），点主操作把标题栏以下整块换成扩展主框架（`showSurface`：
@@ -636,8 +655,10 @@ Wayland 下缺的永远是宿主上那份 `.desktop`。
 （插件管理 / 插件商店 / 某个扩展的 `webview`），三者在右侧那一栏里换，框架本身不动。
 那颗下拉三角是「不必先进框架再点一次」的那条近路，内容是**插件管理 → 分割线 →
 当前已开启的扩展**：扩展项**没有二级菜单**，点一下直接进去。
-它刻意只做**跳转**，管理动作一律留在「插件管理」那一栏（那儿有整行位置摆开关和按钮），
-「静音」也仍在扩展侧栏的右键菜单里。
+它刻意只做**跳转**，管理动作一律留在「插件管理」那一栏（那儿有整行位置摆开关和按钮）。
+**静音也在那一栏**：`ExtensionsManage` 的 `RuntimeBadge` 只在「正在出声 / 已静音」时出现，
+写 `runtime.muted`、由 `PluginWebView` 落成 `webview.setAudioMuted`。侧栏那颗状态点只做
+**指示**（有声 = `i-volume`、静音 = `i-volume-x`），不做开关 —— 侧栏行本身已是 `<button>`。
 
 ★ **插件商店是插件管理下面的一层**，侧栏与那颗下拉里都**不**单列它：入口是插件管理页
 右上角那颗「插件商店」，原路返回是同位置的「插件管理」（侧栏里那条也行 —— 侧栏被设成
@@ -669,10 +690,15 @@ Wayland 下缺的永远是宿主上那份 `.desktop`。
   于是那颗收起按钮也随它一起没了 —— 插件管理页那个选择器是唯一能改回来的地方
   （所以界面上把这句话写了出来）。
 
-★ **`PluginWebView` 在框架里常驻**（哪怕当前显示的是插件商店，只是 `display: none` 藏起来）。
-它是「活着的 = 当前显示的那个 ∪ 正在播放的那些」的实现，框架把它整块卸掉等于：用户点一下
-「插件管理」，正在放的歌就断了。所以它必须容忍 `entryPath` 为空 = 不显示、只保活
-（`display: none` 不会停掉 guest 的播放 —— 音频不挂在布局上）。
+★ **`PluginWebView` 在框架里常驻**（哪怕当前显示的是插件管理 / 商店，只是 `display: none`
+藏起来）。框架把它整块卸掉等于：用户点一下「插件管理」，正在放的歌就断了，回来还要重走一次
+冷启动（插件页 HTML 是 `no-cache`，后端 QuickJS 冷启动 100–500ms）。两条实现约束：
+
+* 管理页与画布是**两个并列的 `.page-keep` 容器**，非活动一方带 `data-hidden="true"` + `inert`。
+  不能只写 `display:none`：e2e 的 `vis()` 只认这两个判据（见 §4 那条警告），否则
+  `pluginWebviews` 会把藏起来那个也数进去。
+* 画布背后继续出声是**刻意**的（切走不销毁）。所以管理页行内必须有 `RuntimeBadge`
+  的「播放中 / 已静音」与静音开关 —— 否则用户根本不知道声音从哪来。
 
 **标题栏现在很朴素**（`components/WinTopBar.tsx`，2026-11-30 核对）：左端 logo + 一枚
 「音乐 / 扩展 →」分段切换，中段搜索框（窄窗收成一颗图标，容器查询驱动），右端设置 / 迷你 /
@@ -680,11 +706,20 @@ Wayland 下缺的永远是宿主上那份 `.desktop`。
 `anchor` / `aria-expanded`」说的是重建前的设计稿，随它一起消失的还有 `ContextMenuHost` 与
 `html[data-menu]`。
 
-菜单只剩行级一种：`components/rmenu.ts` 的 `useRmenu`（曲库、歌单详情、队列行共用）。容易做错的：
+菜单只剩行级一种：`components/rmenu.ts` 的 `useRmenu`（曲库、歌单详情、队列行、`SongMenu`，
+以及扩展管理页行尾的「更多操作」/右键菜单共用）。容易做错的：
 
 * **收起条件要成对摘掉**：外点（document 的 click / contextmenu）、Esc、滚动（捕获阶段）、
   窗口缩放，四条缺一条就很难用；加与摘都必须用**具名函数** —— 内联箭头在 cleanup 里摘不掉，
   而这四条曾经每换一次菜单目标就多挂一份。
+* **定位只在 `placeRmenu` 里算，别在 CSS 里锚方向**：它负责「下方放不下翻上方、右侧塞不下
+  翻左、四周夹 8px」，菜单类只留观感（`.rmenu` 与 `.ext-menu` 都是 `position: fixed`）。
+  扩展管理页曾经把 `.ext-menu` 写成 `position:absolute; top:calc(100% - 4px)` 贴在行下方，
+  结果最后一行（最外层 `.ext-scroll` 是 `overflow-y:auto`）的菜单落到可视区之外 —— 看不到
+  也点不到。fixed 是必须的：绝对定位既翻不了方向，也会被滚动容器裁掉。
+* **豁免选择器是菜单锚点的语义**：`closeSel` 让「再点一次锚点」由组件自己 toggle（不被
+  document 的 click 先关后开），`ctxSel` 让「右键换到另一行」由组件挪菜单（不被同一次事件里的
+  contextmenu 监听抵消）。锚点用 `data-*`（如 `data-ext-more`），不要退回类名。
 * **点到 `<webview>` 里的那一击收不到**：guest 在独立进程，click 不进宿主文档，所以
   「点扩展页收起菜单」不能指望 document 监听。
 * **管理动作只有一处**：侧栏 / 管理页里要加「停用 / 卸载」入口，走 `lib/plugin-actions`
@@ -692,10 +727,20 @@ Wayland 下缺的永远是宿主上那份 `.desktop`。
 
 标题栏的布局全写在组件里的原子类上，`base.css` 只留一条基线：`.titlebar { -webkit-app-region: drag }`
 （里面的 `button` / `input` 由紧随其后的规则让出；空白容器上**不要**再补 drag、也不要铺覆盖层，
-调试从这份基线开始）。左组 `flex-none`；中段 `basis-[320px] max-w-[320px] min-w-0`（可收缩）；
-一条 `.titlebar-gap flex-1 self-stretch` 的**空叶子 div** 吃掉剩余宽度 —— 拖拽判定只认命中元素
-自身的矩形，容器（哪怕写了 drag）在部分平台上不算数，所以这里必须是空 div；右组 `flex-none`
-永远贴右缘。任何一项都不许把窗口控制钮挤出可视区。
+调试从这份基线开始）。左组每个成员各自 `flex-none`（**没有包裹层**，见下一条）；中段
+`basis-[320px] max-w-[320px] min-w-0`（可收缩）；一条 `.titlebar-gap flex-1 self-stretch` 的
+**空叶子 div** 吃掉剩余宽度 —— 拖拽判定只认命中元素自身的矩形，容器（哪怕写了 drag）在部分
+平台上不算数，所以这里必须是空 div；右组 `flex-none` 永远贴右缘。任何一项都不许把窗口控制钮
+挤出可视区。
+
+★ **两个内容面的顶栏不要各抄一份**。品牌锁形（LOGO + `SONGLOFT`）只在
+`components/ui/BrandLockup.tsx`，窗口三颗钮只在 `components/ui/WindowControls.tsx`，
+两个顶栏都直接用。锁形返回的是 **Fragment（两个兄弟节点）**，`BrandLockup` 外面
+**不许再包一层 flex**：顶栏 `h-11` = 44px 含 1px `border-b`，内容盒 43px（奇数），
+20px 的 LOGO 居中偏移是半像素；一包上高度为小数（segment ≈27.4px、字样行高 16.8px）
+的中间盒，这个半像素就会在「小数祖先」链上被取整到另一侧，切「音乐 / 扩展」时
+LOGO 单独跳 1px、和同行字样不再同心（2026-12-01 修的就是这个）。同理，窗口钮外面
+多包一层也会让图标错一格。
 
 **两种插件图标的 URL 规则完全不同，别互相套用**：
 
@@ -1041,7 +1086,7 @@ token、码率偏好、要转码的格式都在渲染层，主进程再拼一份
 
 ### 8.21 客户端更新：下载后**下次启动**提示安装，仍不换自己的二进制
 
-「关于与更新」里查 GitHub release → 把本机那份安装包下到「下载」目录 → **记一份待安装记录**
+「关于与更新」里查 GitHub release → 把本机那份安装包下到应用数据目录下的 `updates/` → **记一份待安装记录**
 （`ConfigStore.pendingUpdate`）→ 本次会话里给一颗「立即更新」，下次启动时再问一次「立即安装」。
 两个入口都是：拉起**系统安装程序**（NSIS 向导 / 软件中心 / 挂载 dmg）→ 回包 → 退出应用。
 **应用不替换自身的二进制**，这是刻意的：AppImage 那套自更新是「先删旧文件、再移新文件」，
@@ -1051,9 +1096,14 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 
 「下次启动」这一段的四条约定（`main/pending-update.ts` + `components/PendingUpdateModal`）：
 
-* **记录只指向下载目录里的普通文件**。读的时候主进程校验：路径在 `app.getPath('downloads')`
-  内、`lstat` 是普通文件（不是符号链接）、大小与下载时一致、目标版本仍比 `app.getVersion()`
-  新。任一条不成立就**当场清掉**（文件被删 / 用户已自己升级 / 记录被改），界面当没这回事。
+* **记录只指向 `updates/` 里的普通文件**。读的时候主进程校验：路径在 `updatesDir()`
+  （`app.getPath('userData')/updates`）内、`lstat` 是普通文件（不是符号链接）、大小与下载时
+  一致、目标版本仍比 `app.getVersion()` 新。任一条不成立就**当场清掉**（文件被删 / 用户已
+  自己升级 / 记录被改），界面当没这回事。
+* **自动清理旧包，只留最新的一份**（`main/update-cleanup.ts`）：下载成功后与启动时各清一次，
+  按 `downloadedAt` 取最新；待安装那份即使更旧也一并保留。`updates/` 里不在保留集内的普通
+  文件（旧版、同版本副本、`.part` 残留）连同 `downloadedUpdates` 记录一起裁掉。全程静默，
+  清理失败只留主进程日志；目录外路径、符号链接与子目录一概不碰。
 * **「立即更新 / 立即安装」的顺序是「先拉起安装器、再退出自己」**，不能反：安装器是独立
   进程，应用退出不会把它带走；反过来先退出就没人去开它了。退出还要**延后 300ms** —— 那条
   IPC 的 promise 得先回包，否则渲染层会把它当成失败弹红字。
@@ -1062,7 +1112,7 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 * **提示与登录态无关**：`PendingUpdateModal` 挂在 App 根部（启动占位 / 登录页也挂），
   记录在启动编排里 `loadPending()` 拉一次，不是后台轮询；免登录（只听本地文件）那一趟也提示。
 * **「稍后再说」只关本次提示**：记录仍在主进程里，下次启动还会再问；想彻底不要就去删
-  「下载」目录里那个文件（下次启动校验失败会自己清掉记录）。
+  `updates/` 里那个文件（下次启动校验失败会自己清掉记录）。
 
 为什么不用 Electron 内建的 `autoUpdater`：它只支持 macOS（且必须签名）与 Windows 的 Squirrel，
 **Linux 完全没有实现** —— 而本仓库的产物是 deb / AppImage / tar.gz / NSIS / dmg，一条都对不上。
@@ -1215,6 +1265,38 @@ NSIS 是静默重跑安装器，任何一步半路失败，用户手上就剩一
 `registerSchemesAsPrivileged` **整个进程只能调一次**，所以两条自定义协议（`songloft-media` /
 `songloft-hls`）都在 `main/media-protocol.ts` 的 `registerMediaSchemes()` 里一起声明。
 
+### 8.26 音频互斥：应用内天然一路，跨「扩展页」才要一层编排
+
+**先说结论，免得白改**：应用内的音乐、视频歌曲、视频电台**本来就只有一个声音源**（§8.24 的
+单元素设计），不存在「音乐 vs 视频」两路要互斥。真正会叠音的只有**扩展页**：切回音乐面时
+扩展面只是 `display:none`（两个常驻 `.surface`），`<webview>` 不卸载、声音照旧。
+
+**口径是「后起者胜」**（`state/audio-focus-policy` 的三相位机，纯函数、有单测）：
+
+| 事件 | 结果 |
+|---|---|
+| 扩展页起播（`media-started-playing`） | 音乐在放 → `playerCore.pause()` + 一条 toast「扩展正在播放，已暂停音乐」 |
+| 音乐起播（`playerCore.playing` 由假变真） | 向扩展推 `audioFocus: 'music'`，**由扩展自己暂停** |
+| 音乐停下 / 让出 | 推 `audioFocus: 'idle'`，扩展可自行恢复 |
+
+四条必须守住的：
+
+1. **客户端不代劳**：**不调用** `webview.setAudioMuted`。整页静音会让扩展「看起来在放、其实
+   没声」，扩展也就不知道自己该不该恢复；代价是不理 `audioFocus` 的扩展仍会与音乐同时出声
+   —— 这是显式取舍，不是遗漏。要兜底就得回到静音，别在没想清楚前两件事一起做。
+2. **先切相位，再暂停音乐**：`pause()` 会立刻引发 `playing: false`，若相位还停在 `music`，
+   那条 `music-stop` 会被当成「用户自己暂停」而推 `idle` 给扩展（等于叫它继续放），互斥当场失效。
+3. **`plugin` 相位必须无视 `music-stop`**、**`music` 相位必须无视 `plugin-stop`**：这两条分别
+   对应「我们刚为它按的暂停」和「它听了通知自己停的」。少了任一条，两边会来回抢。
+4. **投送（DLNA）不参与判定**：投送时本机不出声（`castBridge` 分支不给 audio 设 src），
+   与扩展不构成争用。所以判据是 `playing && !casting`。
+
+**落点**：`state/audio-focus.ts`（注册表 + 订阅 + 推送）在 `App` 的启动编排里与媒体键同批安装；
+`components/ExtendedMode.tsx` 的 `PluginWebView` 接 `media-started-playing` / `media-paused`
+并在 `dom-ready` 后调 `syncExtensionFocus()`（音乐在放时新开扩展要补一次通知，否则它会一加载
+就自己响）。协议常量与推送脚本在 `lib/plugin-host-bridge.ts` 的 `audioFocusScript`。
+**E2E 覆盖不到**（要有真扩展），改动只能靠单测 + 手验两个方向。
+
 ---
 
 ## 9. 不要做
@@ -1291,8 +1373,19 @@ H.264/AAC 的 mp4、webm、HLS 都没问题，mkv/avi/rmvb 与 HEVC 大概率放
 那份播放列表也**不碰**在线播放列表（见 §8.17）。
 
 **JS 插件（扩展）**：已实现「列表 / 启用停用 / 卸载 / 上传 zip / 从商店安装 / 调整顺序 /
-批量更新 / 单插件更新（检查 + 下载）/ 常驻运行 / 清理残留数据」与「扩展主框架（插件商店 +
-插件管理 + 扩展侧栏）」，商店那一栏还能管理订阅源（增删启停 + 私有源 token）并按源筛选。
+批量更新 / 单插件更新（检查 + 下载）/ 常驻运行 / 显示在导航栏 / 清理残留数据」与
+「扩展主框架（插件商店 + 插件管理 + 扩展侧栏）」，商店那一栏还能管理订阅源（增删启停 +
+私有源 token）并按源筛选。
+
+**「显示在导航栏」是服务端设置**（`GET|PUT /settings/tab-config` 的 `plugin_tabs`，
+presence 即显示，与上游 Flutter / Web 端**共享同一份**导航配置）：不在列表里 = 不显示，
+**默认空 = 全部不显示**（不做「首次自动 seed 全部插件」的迁移 —— 无法区分「从没配置」
+与「用户刻意全关」，还会覆盖其它客户端的选择）。切换必须现读现改整份 PUT，并把
+`show_library` / `show_playlists` **原样带回** —— 那两项属于 Flutter / Web，桌面端只是
+透明传递，漏掉就会改掉它们的曲库 / 歌单 tab。可选名额上限 10（曲库 + active 插件，
+停用与孤儿条目不占名额，服务端保存即自愈清孤儿）；满额时界面把未显示的开关置灰。
+标题栏 tab 的**顺序**仍走 `plugin-order` + navRank（常驻 > 运行中），不取 plugin_tabs 的
+条目顺序 —— 桌面端的拖拽排序本来就在 plugin-order 里，不引入第二套顺序源。
 
 插件管理页每一行尾部是「⋯」菜单（与上游 Flutter 端的行内 PopupMenuButton 对齐）：
 **常驻运行**（`GET|PUT /settings/plugin-keep-alive` 的白名单，形态是 `{plugins:[entryPath…]}` ——

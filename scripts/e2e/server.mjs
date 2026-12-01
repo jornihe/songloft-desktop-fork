@@ -163,6 +163,37 @@ for (let a = 0; a < ALBUMS.length; a += 1) {
   }
 }
 
+/*
+ * 曲库放大倍数 —— **只给性能基线用**（见 scripts/perf）。
+ *
+ * 默认 1：巡检的断言与截图基线都写死了「全部 43 首」，改默认值会连累整套 e2e。
+ * 性能脚本用 `MOCK_SONG_SCALE=25` 把曲库放大到 ~1000 行，专门量长列表的滚动与重渲染成本。
+ *
+ * 只复制已生成的行：id 续着往下发、标题带卷号、文件路径多一层 `volN/` 目录 ——
+ * 于是 id / file_path 都唯一，分面统计与文件夹 `song_count` 本来就是从 SONGS 现算的，
+ * 不需要跟着改。电台那两条**不**放大：电台页与长列表无关，且断言按 2 个台写。
+ */
+const SONG_SCALE = Math.max(1, Math.floor(Number(process.env.MOCK_SONG_SCALE) || 1))
+if (SONG_SCALE > 1) {
+  const base = SONGS.slice()
+  for (let copy = 1; copy < SONG_SCALE; copy += 1) {
+    const volume = ` · 卷${copy + 1}`
+    for (const song of base) {
+      const nextId = id
+      id += 1
+      SONGS.push({
+        ...song,
+        id: nextId,
+        title: `${song.title}${volume}`,
+        file_path: song.file_path
+          ? song.file_path.replace('/music/', `/music/vol${copy + 1}/`)
+          : null,
+        url: `http://localhost:${PORT}/media/${nextId}.flac`
+      })
+    }
+  }
+}
+
 // 电台（type=radio）：一条流地址就是一个台。供电台页签与封面一致性探针用
 // （cover_url 留 null：列表与播放侧都走缺省台标；title 是渐变键，三处必须同键）
 for (const rt of [
@@ -413,6 +444,17 @@ const pluginOrder = { order: ['radio-time', 'lyric-plus', 'douban-tags'] }
 /** 常驻白名单：只给其中一个，界面上那颗「常驻运行」要处于按下态 */
 const pluginKeepAlive = { plugins: ['lyric-plus'] }
 /**
+ * 导航栏 Tab 配置（/settings/tab-config）：plugin_tabs 里出现 = 显示在导航栏。
+ *
+ * 只给 active 的「歌词补全」一条：改造前「全部 active 插件都显示」的可见集合就是它
+ * （douban-tags 停用、radio-time 运行异常都不进入口位），16 号截图因此不产生无意义差异。
+ */
+const pluginTabConfig = {
+  show_library: true,
+  show_playlists: true,
+  plugin_tabs: [{ plugin_id: 1, entry_path: 'lyric-plus', name: '歌词补全' }]
+}
+/**
  * 「GitHub 发现」的共享凭据。
  *
  * 与订阅源那份**分开**存：它存在服务端的另一个设置项里（`/settings/github-discovery-token`），
@@ -546,6 +588,7 @@ async function handlePlugins(req, res, path) {
     path.startsWith('/api/v1/jsplugins') ||
     path.startsWith('/api/v1/jsplugin/') ||
     path.startsWith('/api/v1/settings/plugin-') ||
+    path === '/api/v1/settings/tab-config' ||
     /*
      * 「GitHub 发现」的凭据也在这一组里：它属于插件商店的那几条设置，只是路径前缀是
      * `settings/github-` 而不是 `settings/plugin-`。漏认领会落到外面那个「写操作一律回 200、
@@ -702,6 +745,18 @@ async function handlePlugins(req, res, path) {
       void readJsonBody(req).then((body) => {
         if (Array.isArray(body?.plugins)) pluginKeepAlive.plugins = body.plugins
         json(res, 200, { ...pluginKeepAlive })
+      })
+  } else if (path === '/api/v1/settings/tab-config') {
+    // 只替 plugin_tabs 记账：show_library / show_playlists 属于 Flutter / Web 端，
+    // 客户端只是原样带回，mock 不去动它们。PUT 按真后端口径「保存即自愈」——
+    // 插件已不存在的孤儿条目当场清掉，以响应为准。
+    if (method !== 'PUT') json(res, 200, pluginTabConfig)
+    else
+      void readJsonBody(req).then((body) => {
+        const tabs = Array.isArray(body?.plugin_tabs) ? body.plugin_tabs : []
+        const known = new Set(PLUGIN_WIRE.map((plugin) => plugin.entry_path))
+        pluginTabConfig.plugin_tabs = tabs.filter((entry) => known.has(entry?.entry_path))
+        json(res, 200, { ...pluginTabConfig, plugin_tabs: [...pluginTabConfig.plugin_tabs] })
       })
   } else if (path === '/api/v1/settings/plugin-registries') {
     if (method !== 'PUT') json(res, 200, { ...pluginRegistries })

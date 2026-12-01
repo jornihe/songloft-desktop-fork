@@ -7,6 +7,7 @@
  * ★ `dialog` 与 `fs.statSync` 都是桩：这里验的是「挑哪些、怎么排队」，不是真的文件系统。
  */
 
+import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { statSyncMock, showOpenDialogMock } = vi.hoisted(() => ({
@@ -46,7 +47,8 @@ beforeEach(() => {
 
 describe('pathsFromArgv：从命令行里挑音频文件', () => {
   it('只认存在且扩展名在表里的；相对路径按那个进程的 cwd 解', () => {
-    onlyExisting('/cwd/a.flac', '/music/b.mp3')
+    const relativeFile = resolve('/cwd', 'a.flac')
+    onlyExisting(relativeFile, '/music/b.mp3')
 
     const picked = pathsFromArgv(
       [
@@ -60,7 +62,7 @@ describe('pathsFromArgv：从命令行里挑音频文件', () => {
       '/cwd'
     )
 
-    expect(picked).toEqual(['/cwd/a.flac', '/music/b.mp3'])
+    expect(picked).toEqual([relativeFile, '/music/b.mp3'])
   })
 
   it('目录不算（只有 isFile() 为真才收）', () => {

@@ -33,6 +33,7 @@ import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { PlaylistMetaModal } from './ui/PlaylistMetaModal'
 import { LibraryList } from './LibraryCore'
+import { SongListSkeleton } from './ui/SongListSkeleton'
 import {
   LIBRARY_CATEGORIES,
   LibraryFacetIndex,
@@ -325,6 +326,16 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   const routePath = route.name === 'folders' ? route.path : ''
   const path = useMemo(() => routePath.split('/').filter(Boolean), [routePath])
   const [selectedSub, setSub] = useState(0)
+  const [searchInput, setSearchInput] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(searchInput.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [searchInput])
+  const clearLibrarySearch = () => {
+    setSearchInput('')
+    setDebouncedSearch('')
+  }
   const sub =
     focus && route.name === 'library'
       ? route.source === 'local'
@@ -363,6 +374,8 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         : ''
   const facet = category === 'all' || category === 'tracks' ? null : category
   const isFacetIndex = Boolean(facet && !entry && !isFolders && src !== 'radio')
+  const canSearchLibrary = src !== 'radio' && !isFolders && !isFacetIndex
+  const keyword = canSearchLibrary ? debouncedSearch : ''
   const facetQuery: SongQuery =
     !facet || !entry || isFolders
       ? {}
@@ -370,6 +383,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         ? { decade: Number(entry) }
         : { [facet]: entry, ...(artist ? { artist } : {}) }
   const navigateFocus = (target: LibraryFocus) => {
+    clearLibrarySearch()
     navigate({ name: 'library', focus: target, source: selectedSource })
     setSortIdx(0)
     paneRef.current?.closest('.page-keep')?.scrollTo({ top: 0 })
@@ -380,6 +394,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     paneRef.current?.closest('.page-keep')?.scrollTo({ top: 0 })
   }
   const chooseCategory = (value: LibraryCategory) => {
+    clearLibrarySearch()
     if (isFolders || focus) {
       setSub(sub)
       navigate({ name: 'library' })
@@ -501,6 +516,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   const albumOrder = facet === 'album' && !!entry && !isFolders && sortIdx === 0
   const serverQuery: SongQuery = {
     ...facetQuery,
+    keyword: keyword || undefined,
     type: subType,
     sort: albumOrder ? undefined : serverSort.field,
     order: albumOrder ? undefined : serverSort.order,
@@ -569,9 +585,14 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     let alive = true
     const exclude = showHidden ? 'none' : undefined
     Promise.all([
-      getSongs(client, { type: ['local', 'remote'], limit: 1, exclude_playlist_labels: exclude }),
-      getSongs(client, { type: 'local', limit: 1, exclude_playlist_labels: exclude }),
-      getSongs(client, { type: 'remote', limit: 1, exclude_playlist_labels: exclude })
+      getSongs(client, {
+        type: ['local', 'remote'],
+        keyword,
+        limit: 1,
+        exclude_playlist_labels: exclude
+      }),
+      getSongs(client, { type: 'local', keyword, limit: 1, exclude_playlist_labels: exclude }),
+      getSongs(client, { type: 'remote', keyword, limit: 1, exclude_playlist_labels: exclude })
     ])
       .then(([all, loc, net]) => {
         if (alive) setCounts([all.total, loc.total, net.total])
@@ -582,7 +603,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     return () => {
       alive = false
     }
-  }, [client, showHidden, libraryRevision, refreshTick])
+  }, [client, showHidden, keyword, libraryRevision, refreshTick])
 
   // 扫描 / 元数据刷新结束（useLibrary.revision +1）→ 保位刷新服务器列表
   useEffect(() => {
@@ -601,6 +622,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
       fields.map((field) =>
         getFacets(client, field, {
           limit: 1,
+          keyword,
           type: subType,
           exclude_playlist_labels: exclude
         })
@@ -613,7 +635,18 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     return () => {
       alive = false
     }
-  }, [active, client, src, category, isFolders, showHidden, subType, libraryRevision, refreshTick])
+  }, [
+    active,
+    client,
+    src,
+    category,
+    isFolders,
+    showHidden,
+    keyword,
+    subType,
+    libraryRevision,
+    refreshTick
+  ])
 
   // ── 各 tab 的行集 ────────────────────────────────────────────────────────
   // 本地：本机文件收件箱（双击关联 / 「打开文件」/ 收件线带来的路径都收在这）
@@ -631,13 +664,18 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   // 播放/入队用 serverInf.items 里的原始歌
   const serverRows = useSongRows(serverInf.items)
   const scopedLocalFiles = useMemo(() => {
-    if (!artist && (!facet || !entry)) return localFiles
+    if (!artist && (!facet || !entry) && !keyword) return localFiles
+    const query = keyword.toLocaleLowerCase()
     return localFiles.filter(
       (song) =>
         (!artist || localFacetValue(song, 'artist') === artist) &&
-        (!facet || !entry || localFacetValue(song, facet) === entry)
+        (!facet || !entry || localFacetValue(song, facet) === entry) &&
+        (!query ||
+          [song.title, song.artist, song.album, song.file_path].some((value) =>
+            value?.toLocaleLowerCase().includes(query)
+          ))
     )
-  }, [artist, facet, entry, localFiles])
+  }, [artist, facet, entry, keyword, localFiles])
   const localBase = useMemo(() => {
     if (src !== 'local' && !includeDeviceFiles) return []
     if (scopedLocalFiles === localFiles) return localRows
@@ -657,7 +695,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   const sortedMock = src === 'server' ? [] : sortSongs(visible, sortIdx)
   // 无限滚动分页：服务器走远端真分页，mock 数据源切片展示；数据源/子标签/隐藏切换重置
   const mockInf = useInfinite(sortedMock, {
-    resetKey: `${src}:${sub}:${showHidden}:${category}:${entry}`
+    resetKey: `${src}:${sub}:${showHidden}:${category}:${entry}:${keyword}`
   })
   const inf = src === 'server' ? serverInf : mockInf
   // LibraryList 吃显示行：服务器源 = 派生行（已加载即全部），mock 源 = 内存切片
@@ -1081,7 +1119,9 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         <div className={VHEAD}>
           <div>
             <div className={V_TITLE}>{src === 'radio' ? '电台' : '曲库'}</div>
-            <div className={V_SUB}>{subTxt}</div>
+            <div className={V_SUB}>
+              {keyword ? `搜索「${keyword}」 · ${visibleTotal} 首` : subTxt}
+            </div>
           </div>
           <div className="vh-acts [&_.vsw]:ml-0 items-center flex flex-none gap-2">
             {acts
@@ -1116,6 +1156,24 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                 </button>
               ))}
             </div>
+          </div>
+        ) : null}
+
+        {canSearchLibrary ? (
+          <div className="field-search w-fit">
+            <Icon name="i-search" />
+            <input
+              type="search"
+              aria-label="搜索曲库"
+              placeholder="在曲库中搜索"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+            />
+            {searchInput ? (
+              <button type="button" aria-label="清空曲库搜索" onClick={clearLibrarySearch}>
+                <Icon name="i-close" />
+              </button>
+            ) : null}
           </div>
         ) : null}
 
@@ -1422,11 +1480,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
               onEntry={selectFacetEntry}
             />
           ) : src === 'server' && serverInf.loading && !serverInf.total ? (
-            <div className={LIB_EMPTY}>
-              <Icon name="i-disc" />
-              <b>正在读取…</b>
-              <span>正在从服务器拉取曲库（后端负载高时可能要等上一会儿）</span>
-            </div>
+            <SongListSkeleton view={view === 'grid' ? 'grid' : 'list'} />
           ) : src === 'server' && serverInf.error && !serverInf.total ? (
             <div className={LIB_EMPTY}>
               <Icon name="i-disc" />
@@ -1437,7 +1491,12 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
                 重试
               </button>
             </div>
-          ) : src === 'server' && serverInf.done && !serverInf.total ? (
+          ) : keyword && !listRows.length ? (
+            <div className={LIB_EMPTY}>
+              <Icon name="i-search" />
+              <b>没有匹配的歌曲</b>
+            </div>
+          ) : src === 'server' && serverInf.done && !serverInf.total && !listRows.length ? (
             <div className={LIB_EMPTY}>
               <Icon name="i-library" />
               <b>曲库是空的</b>
@@ -1891,7 +1950,7 @@ export function PlaylistsPane({
     return (
       <PlaylistDetail
         key={detail.key}
-        playlist={detail}
+        playlist={{ ...detail, songCount: detail.pl.song_count }}
         pinned={detail.pinned}
         playlistFavorite={detail.favorite}
         savingFavorite={savingFavorites.has(detail.pl.id)}

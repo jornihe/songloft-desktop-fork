@@ -6,8 +6,10 @@ import { useSongRows } from '@/lib/use-song-rows'
 import type { LibraryRow } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
 import { usePlayer } from '@/state/usePlayer'
+import { useRemotePlayback } from '@/state/remotePlayback'
 import { usePlaylists } from '@/state/usePlaylists'
 import { usePaneView } from '@/state/usePaneView'
+import { useUi } from '@/state/useUi'
 import { LibraryList } from './LibraryCore'
 import { CoverImg } from './ui/CoverImg'
 import { RMI, RMH } from '@/lib/wbui'
@@ -15,6 +17,8 @@ import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { menuKeys, ptRect, useRmenu } from './rmenu'
 import { InfiniteFoot, useInfinite } from '@/lib/infinite'
+import { isFirstLoad } from '@/lib/first-load'
+import { SongListSkeleton } from './ui/SongListSkeleton'
 import { markFresh, useStaleReload } from '@/lib/stale'
 import { useSelectAllShortcut } from '@/lib/use-select-all-shortcut'
 import { toast as pushToast } from '@/state/useToasts'
@@ -25,6 +29,7 @@ import { PlaylistMetaModal } from './ui/PlaylistMetaModal'
 export type Playlist = {
   key: string
   name: string
+  songCount: number
   meta: string
   cv: number
   hid?: boolean
@@ -99,6 +104,7 @@ export function PlaylistDetail({
   const sortRef = useRef<HTMLDivElement>(null)
   const closeSort = useCallback(() => setSortOpen(false), [])
   useDismissOnOutside(sortRef, sortOpen, closeSort)
+  const navigate = useUi((s) => s.navigate)
   const [dim, setDim] = useState('')
   const [showHidden, setShowHidden] = useState(false)
   const [playId, setPlayId] = useState('')
@@ -118,14 +124,34 @@ export function PlaylistDetail({
    */
   const plId = Number(playlist.key)
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
+  const pushToRemote = () => {
+    try {
+      const added = useRemotePlayback.getState().pushPlaylist({
+        id: plId,
+        name: playlist.name,
+        songCount: playlist.songCount
+      })
+      if (!added) {
+        pushToast('连接服务器后即可推送歌单', 'info')
+        return
+      }
+      navigate({ name: 'remote' })
+    } catch {
+      pushToast('无法保存推送的歌单，请重试', 'error')
+    }
+  }
   const [rawSongs, setRawSongs] = useState<ServerSong[]>([])
   const [loadFailed, setLoadFailed] = useState(false)
+  // 首屏在途：初值 true 让 effect 执行前的首帧就显示骨架；刷新 / 保活重拉不再点亮，
+  // 否则手上已有旧歌时会先抹成灰块（判据见 isFirstLoad）。
+  const [songsLoading, setSongsLoading] = useState(true)
   // 请求序号：手动刷新与切页重取可能同时在途，旧响应不许覆盖新响应（也不许冒充成功/失败）
   const loadReqRef = useRef(0)
   const loadSongs = useCallback((): Promise<'ok' | 'failed' | 'stale'> => {
     const token = ++loadReqRef.current
     if (!client) {
       setRawSongs([])
+      setSongsLoading(false)
       return Promise.resolve('failed')
     }
     return getPlaylistSongs(client, plId, { limit: 500 })
@@ -134,11 +160,13 @@ export function PlaylistDetail({
         markFresh(`playlist:${plId}`)
         setRawSongs(res.songs)
         setLoadFailed(false)
+        setSongsLoading(false)
         return 'ok' as const
       })
       .catch(() => {
         if (token !== loadReqRef.current) return 'stale' as const
         setLoadFailed(true)
+        setSongsLoading(false)
         return 'failed' as const
       })
   }, [client, plId])
@@ -273,12 +301,16 @@ export function PlaylistDetail({
       notify('选择要加入的歌单…')
       return
     }
-    if (k === 'artist') {
-      notify('查看歌手：' + o.r)
-      return
-    }
-    if (k === 'album') {
-      notify('查看专辑：' + o.b.replace(/[《》]/g, ''))
+    if (k === 'artist' || k === 'album') {
+      // 进独立的歌手页 / 专辑页（歌单里的歌都在服务器上，不带 local）
+      // ★ 用专辑原串查询：曾经这里去掉《》只是为了 toast 好看，拿去当接口参数会查不到
+      const name = k === 'artist' ? o.r : o.b
+      if (!name) return
+      if (k === 'album') {
+        navigate({ name: 'album', album: name, artist: o.r || undefined })
+      } else {
+        navigate({ name: 'artist', artist: name })
+      }
       return
     }
   }
@@ -495,13 +527,22 @@ export function PlaylistDetail({
             {playlist.name}
           </div>
           <div className="pd-sub mt-[3px] text-label text-ink-3">{sub}</div>
-          <div className="items-center flex flex-none gap-1.5 mt-[9px]">
+          <div className="items-center flex flex-none flex-wrap gap-1.5 mt-[9px]">
             <Tooltip content={playing ? '停止播放这个歌单' : '从第一首开始播这个歌单'}>
               <button className={BTN_SOLID} onClick={playAll}>
                 <Icon name={playing ? 'i-pause' : 'i-play'} />
                 {playing ? '停止播放' : '播放全部'}
               </button>
             </Tooltip>
+            <button
+              type="button"
+              className={BTN_SOFT}
+              disabled={!client || !playlist.songCount}
+              onClick={pushToRemote}
+            >
+              <Icon name="i-cast" />
+              推送到远程播放
+            </button>
             <button
               type="button"
               className={`${BTN_SOFT}${playlistFavorite ? ' text-accent' : ''}`}
@@ -556,14 +597,9 @@ export function PlaylistDetail({
       </div>
 
       <div className="pd-bar h-6 items-center flex flex-none gap-2">
-        <label className="[&:focus-within]:bg-surface [&:focus-within]:border-accent items-center bg-surface-2 border-line border-solid border flex flex-none gap-1.5 h-6 px-2 rounded-ctl transition-all w-[172px]">
-          <Icon name="i-search" className="h-[13px] w-[13px] text-ink-3" />
-          <input
-            className="bg-transparent border-0 flex-1 min-w-0 outline-none p-0 text-label text-ink"
-            placeholder="搜索歌名 / 歌手"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
+        <label className="field-search w-[172px]">
+          <Icon name="i-search" />
+          <input placeholder="搜索歌名 / 歌手" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
         <div className="pd-tools items-center flex flex-none gap-0.5 ml-[auto]">
           <div ref={sortRef} className={`sortdd flex-none relative${sortOpen ? ' open' : ''}`}>
@@ -649,7 +685,9 @@ export function PlaylistDetail({
       ) : null}
 
       <div ref={bodyRef} className="flex flex-1 flex-col" id="pd-body">
-        {visible.length ? (
+        {isFirstLoad(songsLoading, rawSongs.length) ? (
+          <SongListSkeleton view={view} />
+        ) : visible.length ? (
           <LibraryList
             flow
             songs={inf.items}

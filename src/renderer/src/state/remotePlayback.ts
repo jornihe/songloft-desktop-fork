@@ -7,6 +7,7 @@ import {
   createPlaylist,
   getPlaylist,
   getPlaylistSongIds,
+  getPlaylistSongs,
   getSong,
   removeSongFromPlaylist,
   reorderPlaylistSongs,
@@ -14,9 +15,10 @@ import {
 } from '@/api/endpoints'
 import { prepareNeteaseTrack, type NeteaseTrack } from '@/api/netease'
 import { gradOf } from '@/lib/grad-of'
-import { rowDuration, rowFormat, songToRow, type LibraryRow } from '@/lib/song-row'
+import { rowAddedAt, rowDuration, rowFormat, songToRow, type LibraryRow } from '@/lib/song-row'
 import { buildSongUrl } from '@/lib/url'
 import { useDlna } from './dlna'
+import { playerCore } from './player-core'
 import { useAuth } from './useAuth'
 import { toast } from './useToasts'
 
@@ -30,25 +32,28 @@ type QueueItem = {
   netease?: NeteaseTrack
   row?: LibraryRow
   libraryId?: number
+  playedAt?: number
 }
 
 type QueueTrackInfo = { format?: string; bitrate?: number; libraryId?: number }
+export type RemotePlaylist = { id: number; name: string; songCount: number }
 
 export function remoteQueueRow(item: QueueItem, song?: Song): LibraryRow {
-  if (song) return { ...songToRow(song), id: item.key }
-  if (item.row) return item.row
-  return {
-    id: item.key,
-    t: item.title,
-    r: item.artist,
-    b: item.netease?.album ?? '',
-    cv: gradOf(item.title),
-    cvUrl: item.netease?.cover,
-    src: item.netease ? 'net' : undefined,
-    sourceLabel: item.netease ? '网易云' : '—',
-    f: '',
-    d: rowDuration(item.netease?.duration ?? 0)
-  }
+  const row: LibraryRow = song
+    ? { ...songToRow(song), id: item.key }
+    : (item.row ?? {
+        id: item.key,
+        t: item.title,
+        r: item.artist,
+        b: item.netease?.album ?? '',
+        cv: gradOf(item.title),
+        cvUrl: item.netease?.cover,
+        src: item.netease ? 'net' : undefined,
+        sourceLabel: item.netease ? '网易云' : '—',
+        f: '',
+        d: rowDuration(item.netease?.duration ?? 0)
+      })
+  return item.playedAt ? { ...row, pt: rowAddedAt(new Date(item.playedAt).toISOString()) } : row
 }
 type Speaker = {
   protocol: 'miot'
@@ -63,6 +68,7 @@ type Session =
       target: Target & { protocol: 'dlna' }
       queue: QueueItem[]
       index: number
+      songId: number
       status?: DlnaStatus
     }
   | {
@@ -70,7 +76,8 @@ type Session =
       client: ApiClient
       playlistId: number
       initialKey: string
-      songKeys: Map<number, string>
+      tracks: Map<number, QueueItem>
+      playingKey?: string | null
     }
 
 export async function getManagedSpeakers(client: ApiClient): Promise<Speaker[]> {
@@ -97,12 +104,29 @@ function accountKey(): string {
   return baseUrl && username ? 'songloft.remote.' + JSON.stringify([baseUrl, username]) : ''
 }
 
-function readQueue(account: string): QueueItem[] {
+function readList<T>(key: string): T[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(account) ?? '[]')
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     return Array.isArray(value) ? value : []
   } catch {
     return []
+  }
+}
+
+export async function loadRemotePlaylist(client: ApiClient, id: number): Promise<QueueItem[]> {
+  const queue: QueueItem[] = []
+  for (let offset = 0; ;) {
+    const page = await getPlaylistSongs(client, id, {
+      limit: 500,
+      offset,
+      sort: 'position',
+      order: 'asc'
+    })
+    const songs = page.songs ?? []
+    queue.push(...songs.map((song) => makeQueueItem(song)))
+    offset += songs.length
+    if (offset >= page.total) return queue
+    if (!songs.length) throw new Error('歌单曲目没有加载完整，请重试')
   }
 }
 
@@ -177,13 +201,19 @@ function castMedia(song: Song, device: DlnaDevice) {
 interface RemoteState {
   account: string
   queue: QueueItem[]
+  recent: QueueItem[]
+  playlists: RemotePlaylist[]
+  selectedList: number | 'recent' | null
   targetKey: string
   session: Session | null
   busy: boolean
   selectAccount: () => void
+  selectList: (list: RemoteState['selectedList']) => void
+  pushPlaylist: (playlist: RemotePlaylist) => boolean
+  removePlaylist: (id: number) => void
   saveQueue: (queue: QueueItem[]) => void
   choose: (key: string) => void
-  start: (target: Target, index: number, queue?: QueueItem[]) => Promise<void>
+  start: (target: Target, index: number, queue?: QueueItem[], playlistId?: number) => Promise<void>
   control: (action: 'toggle' | 'stop' | 'next' | 'previous') => Promise<void>
 }
 
@@ -197,6 +227,9 @@ async function stopSession(session: Session) {
 export const useRemotePlayback = create<RemoteState>((set, get) => ({
   account: '',
   queue: [],
+  recent: [],
+  playlists: [],
+  selectedList: null,
   targetKey: '',
   session: null,
   busy: false,
@@ -206,8 +239,36 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
       const previous = get().session
       if (previous) void stopSession(previous).catch(() => {})
       const targetKey = account ? (localStorage.getItem(account + '.target') ?? '') : ''
-      set({ account, queue: readQueue(account), targetKey, session: null })
+      set({
+        account,
+        queue: account ? readList(account) : [],
+        recent: account ? readList(account + '.recent') : [],
+        playlists: account ? readList(account + '.playlists') : [],
+        selectedList: null,
+        targetKey,
+        session: null
+      })
     }
+  },
+  selectList: (selectedList) => set({ selectedList }),
+  pushPlaylist: (playlist) => {
+    get().selectAccount()
+    const { account, playlists } = get()
+    if (!account) return false
+    const next = [playlist, ...playlists.filter((item) => item.id !== playlist.id)]
+    localStorage.setItem(account + '.playlists', JSON.stringify(next))
+    set({ playlists: next, selectedList: playlist.id })
+    return true
+  },
+  removePlaylist: (id) => {
+    const { account, playlists, selectedList } = get()
+    if (!account) return
+    const next = playlists.filter((item) => item.id !== id)
+    localStorage.setItem(account + '.playlists', JSON.stringify(next))
+    set({
+      playlists: next,
+      selectedList: selectedList === id ? null : selectedList
+    })
   },
   saveQueue: (queue) => {
     if (!get().account) return
@@ -218,28 +279,29 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
     if (get().account) localStorage.setItem(get().account + '.target', targetKey)
     set({ targetKey })
   },
-  start: async (target, index, queue = get().queue) => {
+  start: async (target, index, queue = get().queue, sourcePlaylistId) => {
     const { client } = useAuth.getState()
     const { account, busy, session } = get()
     if (busy || !client || !account || !queue[index]) return
     set({ busy: true })
     let startingDlna = false
     try {
-      const requested = await resolveTrack(client, queue[index])
-      if (accountKey() !== account) return
       if (target.protocol === 'miot') {
-        const songs: Song[] = []
-        for (let offset = 0; offset < queue.length; offset += 4) {
-          songs.push(
-            ...(await Promise.all(
-              queue
-                .slice(offset, offset + 4)
-                .map((item) => (item === queue[index] ? requested : resolveTrack(client, item)))
-            ))
-          )
+        let playlistId = sourcePlaylistId
+        let songIds = queue.map((item) => item.id)
+        if (playlistId === undefined) {
+          const songs: Song[] = []
+          for (let offset = 0; offset < queue.length; offset += 4) {
+            songs.push(
+              ...(await Promise.all(
+                queue.slice(offset, offset + 4).map((item) => resolveTrack(client, item))
+              ))
+            )
+          }
+          if (accountKey() !== account) return
+          playlistId = await prepareSpeakerQueue(client, account, songs)
+          songIds = songs.map((song) => song.id)
         }
-        if (accountKey() !== account) return
-        const playlistId = await prepareSpeakerQueue(client, account, songs)
         if (accountKey() !== account) return
         const dlna = useDlna.getState()
         if (dlna.casting) await dlna.disconnect()
@@ -247,21 +309,23 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
         set({ session: null })
         await speakerControl(client, target, 'play', {
           playlist_id: playlistId,
-          song_id: requested.id,
+          song_id: songIds[index],
           start_position: 'first',
           play_mode: 'order'
         })
         if (accountKey() === account) {
-          const songKeys = new Map(songs.map((song, offset) => [song.id, queue[offset].key]))
-          set({ session: { target, client, playlistId, initialKey: queue[index].key, songKeys } })
+          const tracks = new Map(songIds.map((id, offset) => [id, queue[offset]]))
+          set({ session: { target, client, playlistId, initialKey: queue[index].key, tracks } })
         }
       } else {
+        const requested = await resolveTrack(client, queue[index])
+        if (accountKey() !== account) return
         const dlna = useDlna.getState()
         if (dlna.casting) await dlna.disconnect()
         if (session?.target.protocol === 'miot') await stopSession(session)
         if (accountKey() !== account) return
         const media = castMedia(requested, target.device)
-        const nextSession = { target, queue, index }
+        const nextSession = { target, queue, index, songId: requested.id }
         startingDlna = true
         set({ session: nextSession })
         const status = await window.songloft.cast.start({
@@ -327,9 +391,89 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
   }
 }))
 
-export function subscribeRemoteCast(): () => void {
-  return window.songloft.cast.onState((status) => {
+function recordRemoteTrack(item: QueueItem): void {
+  const { account, recent } = useRemotePlayback.getState()
+  if (!account || account !== accountKey()) return
+  const next = [
+    { ...item, playedAt: Date.now() },
+    ...recent.filter((entry) => entry.key !== item.key)
+  ]
+  useRemotePlayback.setState({ recent: next })
+  try {
+    localStorage.setItem(account + '.recent', JSON.stringify(next))
+  } catch {
+    toast('远程播放历史保存失败，本次打开仍可查看', 'error')
+  }
+}
+
+export function subscribeRemotePlayback(): () => void {
+  let lastDlnaTrack: string | null = null
+  let lastSpeakerTrack: string | null = null
+  let pending: Map<number, QueueItem> | null = null
+  let closed = false
+  const refreshSpeaker = async () => {
+    const { session } = useRemotePlayback.getState()
+    if (!session || !('tracks' in session) || pending === session.tracks) return
+    pending = session.tracks
+    try {
+      const result = await session.client.request<{
+        success: boolean
+        data?: { playlist_id: number; current_song?: { id: number }; state?: string }
+      }>(MIOT + '/player/status', {
+        query: { account_id: session.target.account_id, device_id: session.target.device_id },
+        timeoutMs: 4_000
+      })
+      const latest = useRemotePlayback.getState().session
+      if (closed || !latest || !('tracks' in latest) || latest.tracks !== session.tracks) return
+      if (!result.success || !result.data) return
+      const data = result.data
+      const item =
+        data.playlist_id === session.playlistId && data.state !== 'stopped'
+          ? session.tracks.get(data.current_song?.id ?? 0)
+          : undefined
+      const key = item?.key ?? null
+      if (key !== latest.playingKey) {
+        useRemotePlayback.setState({ session: { ...latest, playingKey: key } })
+      }
+      if (item && data.state === 'playing' && key !== lastSpeakerTrack) {
+        lastSpeakerTrack = key
+        recordRemoteTrack(item)
+      }
+    } catch {
+      // 短时离线时，保留已确认的历史并等待下一次状态。
+    } finally {
+      if (pending === session.tracks) pending = null
+    }
+  }
+  const offSpeaker = useRemotePlayback.subscribe(({ session }, before) => {
+    const active = session && 'tracks' in session ? session.tracks : null
+    const previous = before.session && 'tracks' in before.session ? before.session.tracks : null
+    if (active === previous) return
+    lastSpeakerTrack = null
+    if (active) void refreshSpeaker()
+  })
+  const timer = window.setInterval(() => void refreshSpeaker(), 2_000)
+  const offCast = window.songloft.cast.onState((status) => {
     const { session, busy, start } = useRemotePlayback.getState()
+    if (!status.active) lastDlnaTrack = null
+    if (status.active && status.playing && !status.preparing) {
+      const item =
+        status.owner === 'remote-queue' &&
+        session &&
+        'queue' in session &&
+        session.target.device.id === status.deviceId &&
+        session.songId === status.songId
+          ? session.queue[session.index]
+          : undefined
+      const current = status.owner !== 'remote-queue' ? playerCore.getState().currentSong() : null
+      const track =
+        item ?? (current && current.id === status.songId ? makeQueueItem(current) : null)
+      const key = track ? JSON.stringify([status.deviceId, status.owner, track.key]) : null
+      if (track && key !== lastDlnaTrack) {
+        lastDlnaTrack = key
+        recordRemoteTrack(track)
+      }
+    }
     if (!session || !('queue' in session)) return
     if ((status.active && status.owner !== 'remote-queue') || (!status.active && !busy)) {
       useRemotePlayback.setState({ session: null })
@@ -340,26 +484,17 @@ export function subscribeRemoteCast(): () => void {
     if (status.completed && session.index + 1 < session.queue.length)
       void start(session.target, session.index + 1, session.queue)
   })
+  return () => {
+    closed = true
+    window.clearInterval(timer)
+    offCast()
+    offSpeaker()
+  }
 }
 
-export function enqueueRemote(song: Song | NeteaseTrack, neteaseInfo?: QueueTrackInfo): void {
-  const { selectAccount } = useRemotePlayback.getState()
-  selectAccount()
-  const { account, queue, saveQueue } = useRemotePlayback.getState()
-  if (!account) {
-    toast('连接服务器后可以加入远程队列', 'info')
-    return
-  }
-  if (song.id <= 0) {
-    toast('请先将本机文件导入服务器曲库，再加入远程队列', 'info')
-    return
-  }
+function makeQueueItem(song: Song | NeteaseTrack, neteaseInfo?: QueueTrackInfo): QueueItem {
   const netease = 'cover' in song ? song : undefined
   const key = (netease ? 'netease:' : 'song:') + song.id
-  if (queue.some((item) => item.key === key)) {
-    toast('已在远程队列中', 'info')
-    return
-  }
   const item: QueueItem = {
     key,
     id: song.id,
@@ -386,6 +521,25 @@ export function enqueueRemote(song: Song | NeteaseTrack, neteaseInfo?: QueueTrac
           is_live: false
         })
       : f
+  }
+  return item
+}
+
+export function enqueueRemote(song: Song | NeteaseTrack, neteaseInfo?: QueueTrackInfo): void {
+  useRemotePlayback.getState().selectAccount()
+  const { account, queue, saveQueue } = useRemotePlayback.getState()
+  if (!account) {
+    toast('连接服务器后可以加入远程队列', 'info')
+    return
+  }
+  if (song.id <= 0) {
+    toast('请先将本机文件导入服务器曲库，再加入远程队列', 'info')
+    return
+  }
+  const item = makeQueueItem(song, neteaseInfo)
+  if (queue.some((queued) => queued.key === item.key)) {
+    toast('已在远程队列中', 'info')
+    return
   }
   saveQueue([...queue, item])
   toast('已加入远程队列', 'success')

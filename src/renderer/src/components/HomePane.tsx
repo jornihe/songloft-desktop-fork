@@ -227,7 +227,7 @@ export function HomePane({
     ...(localDaily
       ? [
           {
-            label: '本地每日推荐',
+            label: '本地日推',
             caption: `${localDaily.song_count} 首`,
             cover: localDaily.cover_url ?? undefined,
             icon: 'i-shuffle',
@@ -238,7 +238,7 @@ export function HomePane({
     ...(neteaseDaily
       ? [
           {
-            label: '网易云每日推荐',
+            label: '每日推荐',
             caption: `${neteaseDaily.song_count} 首`,
             cover: neteaseDaily.cover_url ?? undefined,
             icon: 'i-shuffle',

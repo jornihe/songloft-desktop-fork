@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ApiClient } from '@/api/client'
 import { getPlaylistSongs } from '@/api/endpoints'
 import { InfiniteFoot, useInfinite } from '@/lib/infinite'
@@ -48,7 +48,42 @@ function sourceOf(song: Song): Exclude<Source, 'all'> {
   return song.type === 'remote' ? 'remote' : 'server'
 }
 
+class FavoritesBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children
+    return (
+      <section className="content on min-h-full" data-pane="liked">
+        <h1 className="vh-title text-head font-bold text-ink">我的收藏</h1>
+        <p className="text-ink-3 text-ui" role="alert">
+          收藏页加载失败。
+        </p>
+        <button
+          type="button"
+          className="btn-soft self-start"
+          onClick={() => this.setState({ failed: false })}
+        >
+          重新加载
+        </button>
+      </section>
+    )
+  }
+}
+
 export function LikedPane({ active = true }: { active?: boolean }) {
+  return (
+    <FavoritesBoundary>
+      <FavoritesContent active={active} />
+    </FavoritesBoundary>
+  )
+}
+
+function FavoritesContent({ active }: { active: boolean }) {
   const client = useAuth((s) => (s.status === 'authenticated' ? s.client : null))
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   const favoritePaths = useSettings((s) => s.settings.favoriteLocalPaths)
@@ -77,9 +112,10 @@ export function LikedPane({ active = true }: { active?: boolean }) {
       for (let offset = 0; ;) {
         const page = await getPlaylistSongs(client, FAVORITE_PLAYLIST_ID, { limit: 200, offset })
         if (request !== requestId.current) return
-        songs.push(...page.songs.filter((song) => song.type !== 'radio'))
-        offset += page.songs.length
-        if (offset >= page.total || !page.songs.length) break
+        const items = page.songs ?? EMPTY
+        songs.push(...items.filter((song) => song && song.type !== 'radio'))
+        offset += items.length
+        if (offset >= page.total || !items.length) break
       }
       setCatalog({ client, songs })
       markFresh('liked:songs')

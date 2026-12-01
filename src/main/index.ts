@@ -41,9 +41,11 @@ import {
   cancelClientUpdate,
   downloadedFileIntact,
   downloadClientUpdate,
+  inFlightUpdatePaths,
   revealDownloadedUpdate,
   reuseDownloadedUpdate
 } from './update-download'
+import { pruneUpdatePackages } from './update-cleanup'
 import { dlnaController } from './dlna'
 import { openTextFile, saveTextFile } from './files'
 import {
@@ -533,11 +535,19 @@ function requestFlushThen(window: BrowserWindow, after: () => void): void {
 function requestFlushThenQuit(): void {
   const target = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
   if (!target) {
+    // 没有渲染层可握手：配置里若有还没合并落盘的改动，这里补一次同步写
+    store.flushSync()
     isQuitting = true
     app.quit()
     return
   }
   requestFlushThen(target, () => {
+    /*
+     * ★ 渲染层那份会话状态已经交上来了，主进程这份配置也要同步落地再退：
+     *   store 的写盘是「50ms 合并 + 异步」的（见 store.persist），此刻可能还有
+     *   一次没写完 —— 直接 quit 会把它丢掉（队列 / 进度 / 窗口尺寸）。
+     */
+    store.flushSync()
     isQuitting = true
     app.quit()
   })
@@ -739,6 +749,13 @@ function registerIpcHandlers(): void {
     broadcastSettings(next, event.sender)
     return next
   })
+  /*
+   * 恢复默认（本机那一半）：
+   *   · 选项回出厂值，会话 / 记录类数据由 store.resetSettings 保留（见 shared/ui-settings.ts）；
+   *   · 服务端那 8 项由**渲染层**在复位成功后推送 —— token 只在渲染层的会话里，主进程碰不到；
+   *   · 本机缓存上限属「下次启动生效」（Chromium 只在解析启动参数时读一次），
+   *     所以这里不调 applyLocalCacheLimit，设置页也会提示重启。
+   */
   handle(IPC.settingsReset, (event) => {
     const next = store.resetSettings()
     applyTlsPolicy(next.allowInsecureTls)
@@ -960,12 +977,15 @@ function registerIpcHandlers(): void {
    * 下完之后**落两份记录**：待安装记录（main/pending-update.ts，下次启动时提示安装）
    * 与已下载版本记录（上面的去重依据）。前者只在目标版本确实比当前新时记 —— 拿它去
    * 拉起安装器装一个同版本或旧版本没有意义；后者无条件记，去重只看「下没下过」。
+   * 最后清一遍旧包（main/update-cleanup.ts）：只留这一份与待安装那份；同时把在途下载
+   * 的 `.part` 报给清理，避免多窗口下第二次下载刚起就被顺手删掉。
    */
   handle(IPC.clientUpdateDownload, async (event, request: ClientUpdateDownloadRequest) => {
     const known = request.version ? store.getDownloadedUpdate(request.version) : null
     if (known && (await downloadedFileIntact(known))) {
       reuseDownloadedUpdate(known)
       if (isNewerVersion(request.version, app.getVersion())) store.setPendingUpdate(known)
+      await pruneUpdatePackages(store, inFlightUpdatePaths())
       return { path: known.path, bytes: known.size }
     }
 
@@ -983,6 +1003,7 @@ function registerIpcHandlers(): void {
     if (request.version && isNewerVersion(request.version, app.getVersion())) {
       store.setPendingUpdate(record)
     }
+    await pruneUpdatePackages(store, inFlightUpdatePaths())
     return result
   })
   handle(IPC.clientUpdateCancel, () => cancelClientUpdate())
@@ -1088,6 +1109,11 @@ if (gotTheLock) {
      * 后端版本与插件列表那两路要等渲染层拿到（它们经 IPC 报回来，见 registerIpcHandlers）。
      */
     void reconcileClientCache(store)
+    /*
+     * 顺手清掉历史攒下的旧安装包（下载成功后也会清一次）：启动时没有窗口、更不会有
+     * 在途下载，不必 await。清理内部自己吞错，不会把启动带崩。
+     */
+    void pruneUpdatePackages(store)
     registerIpcHandlers()
     installAppMenu(() => mainWindow)
 
@@ -1146,6 +1172,7 @@ if (gotTheLock) {
      * 没有主窗口（例如只剩歌词窗）就没有可落的会话状态，直接退。
      */
     if (!mainWindow || mainWindow.isDestroyed()) {
+      store.flushSync()
       isQuitting = true
       return
     }
@@ -1154,6 +1181,8 @@ if (gotTheLock) {
   })
 
   app.on('will-quit', () => {
+    // 兜底：任何一条退出路径漏了 flushSync，都在这一步把配置同步落盘
+    store.flushSync()
     disposeMediaKeys?.()
     disposeMediaKeys = null
     destroyTray()

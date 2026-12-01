@@ -7,6 +7,8 @@ import { isLocalFileSong } from '@shared/local-file'
 import type { PlayMode, Song as ServerSong } from '@shared/types'
 
 import { getGithubProxy, getHttpProxy, getRandomSongs } from './api/endpoints'
+import { AlbumPage } from './components/AlbumPage'
+import { ArtistPage } from './components/ArtistPage'
 import { BigScreen } from './components/BigScreen'
 import { DlnaDialog } from './components/DlnaDialog'
 import { ConfirmDialogHost } from './components/ConfirmDialog'
@@ -40,8 +42,9 @@ import { trackOf } from './lib/track-of'
 import { planBackgroundUpdate } from './lib/update-background'
 import { currentZoom } from './lib/use-free-drag'
 import { useGlobalShortcuts } from './lib/use-global-shortcuts'
+import { installAudioFocus } from './state/audio-focus'
 import { subscribeCastState, useDlna } from './state/dlna'
-import { subscribeRemoteCast, useRemotePlayback } from './state/remotePlayback'
+import { subscribeRemotePlayback, useRemotePlayback } from './state/remotePlayback'
 import { installMediaCommands } from './state/media-commands'
 import { songInfoOf, useSongInfo } from './state/song-info'
 import { requireClient, useAuth } from './state/useAuth'
@@ -62,10 +65,12 @@ import { useSettingsPane } from './state/useSettingsPane'
 import { useSearch } from './state/useSearch'
 import { toast as pushToast } from './state/useToasts'
 import {
+  isEntityRoute,
   isLibraryRoute,
   isPlaylistRoute,
   routeFromPath,
   useUi,
+  type EntityRoute,
   type LibraryRoute,
   type PlaylistRoute
 } from './state/useUi'
@@ -279,8 +284,19 @@ export function App() {
    */
   const lastLibraryRoute = useRef<LibraryRoute>({ name: 'library' })
   const lastPlaylistsRoute = useRef<PlaylistRoute>({ name: 'playlists' })
+  /* 实体页各自一槽：从歌手页点进专辑页时，歌手页仍要按「上一位歌手」渲染（保活不失忆） */
+  const lastArtistRoute = useRef<Extract<EntityRoute, { name: 'artist' }>>({
+    name: 'artist',
+    artist: ''
+  })
+  const lastAlbumRoute = useRef<Extract<EntityRoute, { name: 'album' }>>({
+    name: 'album',
+    album: ''
+  })
   if (isLibraryRoute(route)) lastLibraryRoute.current = route
   if (isPlaylistRoute(route)) lastPlaylistsRoute.current = route
+  if (isEntityRoute(route) && route.name === 'artist') lastArtistRoute.current = route
+  if (isEntityRoute(route) && route.name === 'album') lastAlbumRoute.current = route
   // 设置页的状态源 = 主进程 config.json；改完立即回写并刷新（见 useSettingsPane）
   const settings = useSettingsPane((state) => state.settings)
   const update = useSettingsPane((state) => state.update)
@@ -479,6 +495,11 @@ export function App() {
     const disposers = [
       installMediaSessionHandlers(),
       installNowPlayingSync(),
+      /*
+       * 音频焦点：音乐与扩展页不会同时出声（后起者胜，见 state/audio-focus）。
+       * 与上面几项同批安装、同批摘除 —— 它订阅的是播放器与投送状态，早装晚装都会漏事件。
+       */
+      installAudioFocus(),
       installMediaCommands({
         toggleLyrics: () => setDesktopLyricsOpen(!subtitleWinOpenRef.current)
       })
@@ -761,7 +782,7 @@ export function App() {
   // 设备这会儿可能还在放，不接回来界面就会以为没在投送（没有会话时 sync 自己安静退出）
   useEffect(() => {
     const disposeCast = subscribeCastState()
-    const disposeRemoteCast = subscribeRemoteCast()
+    const disposeRemoteCast = subscribeRemotePlayback()
     const disposeRemoteAccount = useAuth.subscribe(() =>
       useRemotePlayback.getState().selectAccount()
     )
@@ -955,6 +976,29 @@ export function App() {
                         active={surface === 'native' && slot === 'search'}
                         onBack={back}
                         onOpenPlaylist={openPlaylist}
+                      />
+                    </div>
+                  ) : null}
+                  {/* 歌手页 / 专辑页：从歌曲右键菜单与首页入口进入，各自一槽保活 */}
+                  {visitedSlots.has('artist') ? (
+                    <div
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+                      data-hidden={slot !== 'artist' ? 'true' : undefined}
+                    >
+                      <ArtistPage
+                        route={lastArtistRoute.current}
+                        active={surface === 'native' && slot === 'artist'}
+                      />
+                    </div>
+                  ) : null}
+                  {visitedSlots.has('album') ? (
+                    <div
+                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+                      data-hidden={slot !== 'album' ? 'true' : undefined}
+                    >
+                      <AlbumPage
+                        route={lastAlbumRoute.current}
+                        active={surface === 'native' && slot === 'album'}
                       />
                     </div>
                   ) : null}

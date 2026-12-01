@@ -271,6 +271,30 @@ window.__t = (() => {
         playlistCards: vis('.pl[data-plk]').length,
         playlistNames: texts('.pl[data-plk] b'),
         pdTitle: txt(first('.pd-title')),
+        /*
+         * 歌手页 / 专辑页：vis() 已经滤掉被藏起来的页面槽，所以「第一个可见的
+         * .content[data-pane=artist|album]」就是当前那张实体页（两页共用一套头部语义类）。
+         */
+        entityPane: (() => {
+          const el = first('.content[data-pane="artist"], .content[data-pane="album"]')
+          return el ? el.dataset.pane : ''
+        })(),
+        entityTitle: txt(first('.entity-name')),
+        entitySubtitle: txt(first('.entity-sub')),
+        entityAlbumCards: vis('.entity-album').length,
+        entityAlbumNames: texts('.entity-album b'),
+        /* 横带分页点：只有专辑溢出（pages > 1）才渲染；mock 每位歌手两张专辑，应为 0 */
+        entityDots: vis('.entity-dot').length,
+        entityRows: vis(
+          '.content[data-pane="artist"] .lt-row, .content[data-pane="album"] .lt-row'
+        ).length,
+        /* 实体页工具条：当前排序档文案 + 缩略图卡片数（视图切换的判据） */
+        entitySort: txt(first('.entity-sort')),
+        /* 歌曲 / 曲目那一行的「标题 + 总数」（限定在工具条内，别撞上「专辑」区块那条） */
+        entityListHead: txt(first('.entity-bar .entity-sec-head')),
+        entityCards: vis(
+          '.content[data-pane="artist"] .gs-card, .content[data-pane="album"] .gs-card'
+        ).length,
         folderRows: vis('.frow.dir').length,
         folderNames: texts('.frow.dir .fnm'),
         crumbs: txt(first('.crumbs')),
@@ -350,6 +374,10 @@ window.__t = (() => {
         storeNames: texts('.ext-card .ext-card-name'),
         storeActions: texts('.ext-card .ext-card-top :is(.ext-btn, .ext-badge)'),
         pluginWebviews: vis('webview').length,
+        /* ★ 挂着的**全部** webview（含被 data-hidden 藏住的那一个）：扩展画布常驻，
+           回管理页时页面应当还在（计数仍为 1），只是不可见（pluginWebviews = 0）。
+           判「有没有被销毁」只能看这个，未过滤的计数。 */
+        pluginWebviewsAll: all('webview').length,
         pluginOverlays: vis('.plugin-view-overlay').length,
 
         /* 账号 */

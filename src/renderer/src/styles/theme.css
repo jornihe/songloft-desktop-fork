@@ -458,6 +458,33 @@
   .modal-close {
     @apply grid h-5.5 w-5.5 place-items-center rounded-ctl text-ink-3 duration-150 transition-all hover:bg-surface-2 hover:text-ink [&_.icon]:h-[13px] [&_.icon]:w-[13px];
   }
+  /* ---------- 页内搜索框（曲库 / 歌单 / 歌单详情共用） ----------
+     宽度与是否可伸缩由调用方给（`w-[172px]` / `flex-1 max-w-…`），这里只定外观与
+     内部排版。聚焦态挂在 :focus-within 上 —— 真正有边框的是 label，input 是透明的。
+     图标尺寸在 utilities 层（`.field-search .icon`），原因同按钮图标：SVG 自带 h-4 w-4。 */
+  .field-search {
+    @apply items-center bg-surface-2 border-line border-solid border flex flex-none gap-1.5 h-6 px-2 rounded-ctl transition-all;
+  }
+  .field-search:focus-within {
+    @apply bg-surface border-accent;
+  }
+  .field-search input {
+    @apply bg-transparent border-0 flex-1 min-w-0 outline-none p-0 text-label text-ink;
+  }
+  .field-search input::placeholder {
+    color: var(--color-ink-3);
+  }
+  /* 搜索态空态（独立搜索页 / 曲库 / 歌单共用；`.search-state` 同时是 e2e 锚点）。
+     原来这段是 SearchPane 里的一长串原子，抽出来后曲库与歌单的空态不必再抄一遍。 */
+  .search-state {
+    @apply items-center text-ink-3 flex flex-1 flex-col gap-[7px] justify-center py-16;
+  }
+  .search-state b {
+    @apply text-ink-2 text-body font-semibold;
+  }
+  .search-state span {
+    @apply text-ink-3 text-label;
+  }
   .btn-solid {
     @apply [&.is-off]:opacity-42 [&.is-off]:pointer-events-none [&.is-off]:shadow-[none] [&_.icon]:h-3 [&_.icon]:w-3 items-center bg-accent border-transparent border-solid border text-white flex duration-150 flex-none text-label gap-1.5 hover:brightness-[1.07] px-3 py-[5px] rounded-pill shadow-accent transition-all;
   }
@@ -698,8 +725,14 @@
     @apply grid gap-3;
   }
 
+  @container (min-width: 40.5rem) and (max-width: 54.25rem) {
+    .home-feature-grid:has(.home-feature:nth-child(4)) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
   .home-feature {
-    grid-template-columns: clamp(4.25rem, 11cqi, 8rem) minmax(0, 1fr);
+    grid-template-columns: clamp(3.5rem, 40%, 7rem) minmax(0, 1fr);
     @apply bg-surface-2 border-line grid min-w-0 items-center gap-3 rounded-card border p-2.5 text-left font-sans;
   }
 
@@ -836,6 +869,14 @@
   .btn-soft.sm .icon,
   .btn-danger.sm .icon {
     @apply h-[11px] w-[11px];
+  }
+
+  /* 页内搜索框的放大镜与搜索空态的大图标：同样必须压过 SVG 自带的 h-4 w-4 */
+  .field-search .icon {
+    @apply h-[13px] w-[13px] text-ink-3;
+  }
+  .search-state .icon {
+    @apply h-7 w-7;
   }
 
   /* 歌单页：只有缩略图一种视图（列表视图已按需求移除，不是隐藏——相关 DOM、CSS、JS 全删了），
@@ -1328,6 +1369,13 @@
     position: fixed;
     z-index: 200;
   }
+  /* 模态（.set-mask，250）里的下拉：弹层同样 portal 到 body，默认 200 会被遮罩压暗、
+     还会抢不到指针事件（模态内第一次出现 Select 时踩到过）。抬到 260 —— 高于遮罩、
+     低于 toast（300）。由 Select 的 inModal 显式开启：默认不抬，页面上的残留浮层
+     仍然乖乖被模态盖住。 */
+  .sel-pop.in-modal {
+    z-index: 260;
+  }
   /* 检测重复「更多选项」菜单：与 sel-pop 同一浮层视觉，fixed 右对齐（transform 兜 translateX） */
   .dup-pop {
     background: var(--color-surface);
@@ -1760,9 +1808,14 @@
     color: #8a6520;
   }
 
+  /* 图标钮的底色 + 悬停：扩展面各页与**原生面搜索页头那颗返回钮**共用
+     （SearchPane 的 BACK_BTN），改这里两处一起变，重命名时记得一起 grep */
   .ext-icobtn {
     background: transparent;
-    border: 0;
+    /* ★ 这里**不写** `border: 0`：本层（utilities）的规则排在 Tailwind 生成的原子类之后，
+       同特异度下后写者胜，于是它会把调用方自己写的 `border-line border-solid border`
+       （商店 / 搜索页头那颗方形返回钮）静默抹成 0 宽 —— 明明写了描边却看不见。
+       零边框由 base 层的 `button { @apply border-0 }` 兜底，这里不必再写一次。 */
     color: var(--color-ink-2);
     transition:
       background 0.15s,
@@ -1956,16 +2009,24 @@
   .ext-icobtn.on {
     color: var(--color-accent);
   }
+  /*
+   * ★ 位置由 components/rmenu.ts 的 placeRmenu 算（内联 left/top），这里**不许**再写
+   *   top / right 把方向锚死：下方放不下时要能翻到行上方，而绝对定位挂在行上时，
+   *   最后一行往下的菜单会落到 `.ext-scroll`（overflow-y:auto）之外，看不到也点不到。
+   *   max-height + 内部滚动是「上下都放不下」（窗口极矮）时的兜底：宁可菜单自己滚，
+   *   也不要溢出窗口。outline 去掉 focus 环 —— placeRmenu 会把焦点交给菜单容器。
+   */
   .ext-menu {
     background: var(--color-surface);
     border: 1px solid var(--color-line);
     border-radius: 8px;
     box-shadow: 0 10px 28px rgba(40, 35, 80, 0.16);
+    max-height: calc(100vh - 16px);
     min-width: 138px;
+    outline: none;
+    overflow-y: auto;
     padding: 3px;
-    position: absolute;
-    right: 4px;
-    top: calc(100% - 4px);
+    position: fixed;
     z-index: 40;
   }
   .ext-menu button {
@@ -2462,8 +2523,10 @@
   /* ---- 全局确认层 ----
      弹窗经 portal 挂到 body：fixed inset:0 盖住整个窗口（面板是 overflow-hidden 的
      absolute 遮罩曾把弹窗裁在面板自己的盒子里，层级也受面板 stacking context 牵制）。
-     z-index 250：压过浮层菜单（sel-pop / dup-pop 的 200，模态开着时点不到它们是对的），
-     让位给 toast（300，提示永远浮在弹窗之上）。
+     层级阶梯 200（页面浮层 sel-pop / dup-pop）→ 250（本遮罩）→ 260（模态内的浮层，
+     见 .sel-pop.in-modal）→ 300（toast，提示永远浮在最上）。
+     模态开着时页面上的浮层点不到是对的；但模态**内部**自己的下拉必须能点，
+     那条由 Select 的 inModal 自己抬到 260，不靠这里降级。
      面板宽 460、弹窗 330（清单类经内联放宽到 470~620），居中放得下。 */
   .set-mask {
     align-items: center;
@@ -2564,6 +2627,36 @@
   }
   .cache-path::placeholder {
     color: var(--color-ink-3);
+  }
+  /* 「自定义缓存上限」弹窗里的一行：数值输入 + 单位下拉。
+     ★ .cache-path 是为「通栏输入 + 下方按钮」写的（10.5px / 6px 9px / 12px 下边距），
+       搬进 flex 行会走形：外层 align-items:center 居中的是**含外边距的盒子**，
+       那 12px 下边距让输入框整体上浮半格；而且 .cache-path 在 utilities 层里，
+       JSX 上的 m-0 压不掉它。这里改成与 .sel-btn 同档盒模型，并用 stretch
+       让两者天然等高（不写死像素），下边距在本行内归零。 */
+  .cache-limit-row {
+    align-items: stretch;
+    display: flex;
+    gap: 6px;
+  }
+  .cache-limit-row .cache-path {
+    flex: 1;
+    font-size: 11px;
+    margin-bottom: 0;
+    min-width: 0;
+    padding: 5px 9px;
+    width: auto;
+  }
+  /* 单位只有 MB / GB 两档，146px 定宽会让右半行空出一大片；收窄后数值框拿满余下宽度 */
+  .cache-limit-row .sel-btn {
+    width: 76px;
+  }
+  /* 校验失败的就地提示：紧跟在数值行下，行内已无下边距，与行之间留 8px */
+  .cache-limit-err {
+    color: var(--color-danger);
+    font-size: var(--text-body);
+    line-height: 1.5;
+    margin: 8px 0 0;
   }
 
   /* ---- 服务端设置的内容样式 ----
@@ -2961,6 +3054,58 @@
   }
 }
 
+/* ── 列表首屏骨架屏 ──────────────────────────────────────────────────────────
+   首屏还在拉数据时用灰块 + 扫光占位，版式与真实行 / 卡 / 目录树共用同一套几何常量。
+   .skel-b 只管底色与扫光，尺寸由 JSX 的原子类与 style 给；整棵骨架禁指针事件，
+   占位期间点不到任何一行。扫光走 --sk-shine（浅底白 60% / 深底白 6%），
+   与扩展商店的 .ext-skel-b 共用令牌但各留一套动画，互不牵连。 */
+@layer components {
+  .skel-root {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    pointer-events: none;
+  }
+  .skel-b {
+    background: var(--color-surface-2);
+    border-radius: var(--radius-ctl);
+    overflow: hidden;
+    position: relative;
+  }
+  .skel-b::after {
+    animation: sk-shimmer 1.4s ease-in-out infinite;
+    background: linear-gradient(100deg, transparent 25%, var(--sk-shine) 50%, transparent 75%);
+    content: '';
+    inset: 0;
+    position: absolute;
+    transform: translateX(-100%);
+  }
+  @keyframes sk-shimmer {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  .skel-fold-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0 5px;
+  }
+  .skel-fold-tree {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel-b::after {
+    animation: none;
+  }
+}
+
 /* ── 大屏动画降级（prefers-reduced-motion）──────────────────────────────────
    只作用于大屏子树：进出场抽屉、切歌滑入、均衡器跳动与所有过渡压到 0.01ms。
    animation-fill-mode 的 both 保留，元素停在终态（不会卡在半透明 / 位移中间）。
@@ -3009,4 +3154,454 @@
   top: calc(100% + 5px);
   white-space: nowrap;
   z-index: 6;
+}
+
+/* ── 歌手页 / 专辑页 ──────────────────────────────────────────────────────────
+   版式落成语义类而不是堆在 TSX 里：lint:class 要求新增组件不出现任意字号/圆角、
+   后代变体与超长类串；图标尺寸另见下方 utilities 层（层序优先于特异性）。
+   结构与歌单详情同一套信息层级：返回链 → 封面 → 标题 → 统计 → 按钮行 → 内容。 */
+@layer components {
+  .entity-head {
+    align-items: flex-start;
+    display: flex;
+    flex: none;
+    gap: 14px;
+  }
+  .entity-back {
+    align-items: center;
+    align-self: flex-start;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-ctl);
+    color: var(--color-ink-3);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: var(--text-label);
+    gap: 4px;
+    margin-left: -4px;
+    padding: 1px 4px;
+    transition:
+      color 0.15s,
+      background-color 0.15s;
+  }
+  .entity-back:hover {
+    background: var(--color-surface-2);
+    color: var(--color-accent);
+  }
+  .entity-cv {
+    border-radius: var(--radius-menu);
+    box-shadow: 0 4px 14px rgba(40, 35, 80, 0.16);
+    display: grid;
+    flex: none;
+    height: 92px;
+    overflow: hidden;
+    place-items: center;
+    position: relative;
+    width: 92px;
+  }
+  .entity-cv.round {
+    border-radius: 9999px;
+  }
+  .entity-ini {
+    color: rgba(255, 255, 255, 0.94);
+    font-size: var(--text-hero);
+    font-weight: 700;
+    line-height: 1;
+    text-shadow: 0 1px 6px rgba(4, 2, 12, 0.32);
+  }
+  .entity-info {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .entity-name {
+    color: var(--color-ink);
+    font-size: var(--text-display);
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    line-height: 1.25;
+    margin-top: 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .entity-sub {
+    color: var(--color-ink-3);
+    font-size: var(--text-label);
+    margin-top: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .entity-link {
+    background: transparent;
+    border: 0;
+    color: var(--color-ink-2);
+    cursor: pointer;
+    font: inherit;
+    padding: 0;
+    transition: color 0.15s;
+  }
+  .entity-link:hover {
+    color: var(--color-accent);
+  }
+  /* 头部右上角操作区：与封面顶端对齐、靠右（不再跟在标题下面） */
+  .entity-acts {
+    align-items: center;
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-left: auto;
+    margin-top: 0;
+  }
+  /* 列表上方工具条：左侧留空，右侧一组排序 + 视图切换 */
+  .entity-bar {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 8px;
+    min-height: 24px;
+  }
+  .entity-tools {
+    align-items: center;
+    display: flex;
+    flex: none;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .entity-sort-wrap {
+    flex: none;
+    position: relative;
+  }
+  .entity-sort {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-ctl);
+    color: var(--color-ink-3);
+    cursor: pointer;
+    display: inline-flex;
+    font-size: var(--text-label);
+    gap: 5px;
+    padding: 3px 7px;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+    white-space: nowrap;
+  }
+  .entity-sort:hover,
+  .entity-sort-wrap.open .entity-sort {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+  .entity-sort-menu {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow);
+    min-width: 170px;
+    opacity: 0;
+    padding: 4px;
+    pointer-events: none;
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    transform: scale(0.98);
+    transform-origin: top right;
+    transition:
+      opacity 0.12s,
+      transform 0.12s,
+      visibility 0.12s;
+    visibility: hidden;
+    z-index: 60;
+  }
+  .entity-sort-wrap.open .entity-sort-menu {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    visibility: visible;
+  }
+  .entity-sort-opt {
+    align-items: center;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-menu);
+    color: var(--color-ink-2);
+    cursor: pointer;
+    display: flex;
+    font-size: var(--text-label);
+    gap: 6px;
+    padding: 5px 8px 5px 6px;
+    text-align: left;
+    transition:
+      background-color 0.1s,
+      color 0.1s;
+    width: 100%;
+  }
+  .entity-sort-opt:hover {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+  .entity-sort-opt.on {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+    font-weight: 600;
+  }
+  .entity-sort-opt .nm {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .entity-sort-opt .hint {
+    color: var(--color-ink-3);
+    flex: none;
+    font-size: var(--text-micro);
+  }
+  .entity-sort-opt.on .hint {
+    color: var(--color-accent);
+    opacity: 0.72;
+  }
+  /* 视图切换：两颗方形图标钮的分段控件（观感同曲库的 .vsw） */
+  .entity-view {
+    align-items: center;
+    background: var(--color-surface-2);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-ctl);
+    display: inline-flex;
+    flex: none;
+    gap: 1px;
+    padding: 1px;
+  }
+  .entity-view button {
+    background: transparent;
+    border: 0;
+    border-radius: calc(var(--radius-ctl) - 1px);
+    color: var(--color-ink-3);
+    cursor: pointer;
+    display: grid;
+    height: 18px;
+    place-items: center;
+    transition:
+      background-color 0.15s,
+      box-shadow 0.15s,
+      color 0.15s;
+    width: 22px;
+  }
+  .entity-view button:hover {
+    color: var(--color-accent);
+  }
+  .entity-view button.on {
+    background: var(--color-surface);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+    color: var(--color-accent);
+  }
+  .entity-section {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .entity-sec-head {
+    align-items: baseline;
+    display: flex;
+    gap: 8px;
+  }
+  .entity-sec-head b {
+    color: var(--color-ink);
+    font-size: var(--text-ui);
+    font-weight: 600;
+  }
+  .entity-sec-head span {
+    color: var(--color-ink-3);
+    font-size: var(--text-micro);
+  }
+  /* 专辑横带：无滚动条 —— 由「鼠标拖拽 + 分页点」取代（隐藏口径同 .dims）。
+     仍保留 overflow-x:auto（拖拽与分页点都需要真实可滚容器）；
+     上下 1px / 6px 的 padding 是卡片 hover 抬升与阴影的余量，别删。 */
+  .entity-band {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 1px 1px 6px;
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+    user-select: none;
+  }
+  .entity-band::-webkit-scrollbar {
+    display: none;
+  }
+  /* 只有真的能滚（pages > 1）才给抓手，避免「看着能拖其实没东西」 */
+  .entity-band.is-scrollable {
+    cursor: grab;
+  }
+  .entity-band.dragging {
+    cursor: grabbing;
+  }
+  /* 分页点：一屏一颗，当前颗拉长染主题色 */
+  .entity-band-dots {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+    padding-top: 7px;
+  }
+  .entity-dot {
+    background: var(--color-line);
+    border: 0;
+    border-radius: 9999px;
+    cursor: pointer;
+    height: 6px;
+    padding: 0;
+    transition:
+      background-color 0.15s,
+      width 0.15s;
+    width: 6px;
+  }
+  .entity-dot:hover {
+    background: var(--color-ink-3);
+  }
+  .entity-dot.on {
+    background: var(--color-accent);
+    width: 16px;
+  }
+  .entity-album {
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+    width: 118px;
+  }
+  .entity-album .cover {
+    align-items: center;
+    aspect-ratio: 1;
+    border-radius: var(--radius-menu);
+    box-shadow: var(--shadow-card);
+    color: rgba(255, 255, 255, 0.9);
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+    transition:
+      box-shadow 0.15s,
+      transform 0.15s;
+    width: 100%;
+  }
+  .entity-album:hover .cover {
+    box-shadow: 0 6px 16px rgba(40, 35, 80, 0.18);
+    transform: translateY(-1px);
+  }
+  .entity-album b {
+    color: var(--color-ink);
+    display: block;
+    font-size: var(--text-label);
+    font-weight: 600;
+    margin-top: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    width: 100%;
+  }
+  .entity-album-meta {
+    color: var(--color-ink-3);
+    display: block;
+    font-size: var(--text-micro);
+    margin-top: 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    width: 100%;
+  }
+  .entity-empty {
+    align-items: center;
+    color: var(--color-ink-3);
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 7px;
+    justify-content: center;
+    padding: 48px 0;
+  }
+  .entity-empty b {
+    color: var(--color-ink-2);
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+  .entity-empty span {
+    color: var(--color-ink-3);
+    font-size: var(--text-label);
+    text-align: center;
+  }
+  .entity-empty .btn-solid {
+    margin-top: 5px;
+  }
+  .entity-loading {
+    color: var(--color-ink-3);
+    font-size: var(--text-label);
+    padding: 24px 6px;
+  }
+  /* 窄窗：头部纵向堆叠，封面缩一档；横带本来就能横向滚，不裁切 */
+  @media (max-width: 900px) {
+    .entity-head {
+      flex-direction: column;
+    }
+    .entity-cv {
+      height: 76px;
+      width: 76px;
+    }
+    /* 纵向堆叠后操作区仍贴右侧，不跟着标题一起左对齐 */
+    .entity-acts {
+      align-self: flex-end;
+      margin-left: 0;
+    }
+  }
+}
+
+/* 图标尺寸必须在 utilities 层：SVG 自带 h-4 w-4 属 utilities，components 层的
+   选择器再具体也压不过层序（与 .btn-solid .icon 同一条理由）。 */
+@layer utilities {
+  .entity-back .icon {
+    height: 13px;
+    width: 13px;
+  }
+  .entity-empty .icon {
+    height: 28px;
+    opacity: 0.42;
+    width: 28px;
+  }
+  .entity-album .cover .icon {
+    height: 24px;
+    width: 24px;
+  }
+  /* 排序触发器：排序图标 12px、折叠箭头 10px（末位那颗更小，与曲库 sortdd 同观感） */
+  .entity-sort .icon {
+    height: 12px;
+    width: 12px;
+  }
+  .entity-sort .icon:last-child {
+    height: 10px;
+    width: 10px;
+  }
+  /* 选项里的勾：占位常驻、未选中隐藏（文字左缘才对得齐） */
+  .entity-sort-opt .icon {
+    height: 11px;
+    opacity: 0;
+    width: 11px;
+  }
+  .entity-sort-opt.on .icon {
+    opacity: 1;
+  }
+  .entity-view .icon {
+    height: 11px;
+    width: 11px;
+  }
 }

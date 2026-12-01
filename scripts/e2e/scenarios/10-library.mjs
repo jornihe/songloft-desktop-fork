@@ -75,8 +75,8 @@ export default {
     {
       id: 'sort-menu',
       title: '排序下拉的七档与顺序',
-      run: "window.__t.click('.sortdd button')",
-      probe: "window.__t.texts('.dd-menu .dd-item .nm')",
+      run: "window.__t.click('.lib-tools .sortdd button')",
+      probe: "window.__t.texts('.lib-tools .dd-menu .dd-item .nm')",
       expect: {
         probe: equals('加入时间', '加入时间', '名称', '歌手', '专辑', '时长', '年份')
       }
@@ -84,13 +84,13 @@ export default {
     {
       id: 'sort-name',
       title: '按名称排序（触发器文字跟着变）',
-      run: "window.__t.click('.dd-menu .dd-item', '名称')",
+      run: "window.__t.click('.lib-tools .dd-menu .dd-item', '名称')",
       expect: { sortLabel: exactly('名称'), rows: atLeast(20) }
     },
     {
       id: 'sort-reset',
       title: '排序切回「加入时间 早→晚」',
-      run: "(() => { const r = window.__t.click('.sortdd button'); return r === 'OK' ? window.__t.click('.dd-menu .dd-item', '早 → 晚') : r })()",
+      run: "(() => { const r = window.__t.click('.lib-tools .sortdd button'); return r === 'OK' ? window.__t.click('.lib-tools .dd-menu .dd-item', '早 → 晚') : r })()",
       expect: { sortLabel: exactly('加入时间'), rows: atLeast(20) }
     },
     {
@@ -133,6 +133,26 @@ export default {
       expect: {
         libBrowse: exactly('全部'),
         pageSubtitle: containsAll('全部 43 首'),
+        rows: atLeast(20)
+      }
+    },
+    {
+      /* 页内搜索是页面 state：输入后 300ms 防抖生效，断言靠轮询等它落定 */
+      id: 'search',
+      title: '页内搜「摇滚」→ 12 首 + 副标题带关键词',
+      run: "window.__t.type('input[aria-label=\"搜索曲库\"]', '摇滚')",
+      expect: {
+        pageTitle: exactly('曲库'),
+        pageSubtitle: containsAll('搜索「摇滚」', '12 首'),
+        rows: exactly(12)
+      }
+    },
+    {
+      id: 'search-clear',
+      title: '清空搜索 → 回到全部 43 首',
+      run: "window.__t.clickLabel('清空曲库搜索')",
+      expect: {
+        pageSubtitle: containsAll('服务器', '全部 43 首'),
         rows: atLeast(20)
       }
     }

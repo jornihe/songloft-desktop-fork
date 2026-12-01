@@ -625,6 +625,8 @@ export interface ClientUiSettings {
    * 才有意义）。主窗口置顶已移除（大窗口是拿来并排用的）。
    */
   miniAlwaysOnTop: boolean
+  /** 隐藏顶栏左上角的 SONGLOFT 程序名文字（LOGO 图标保留）；纯渲染层项，不与顶层双写 */
+  hideBrandName: boolean
   quality: number
   normalize: boolean
   autoPlaylist: number
@@ -634,7 +636,15 @@ export interface ClientUiSettings {
   writeTags: boolean
   useTagTitle: boolean
   exTab: number
-  clientCacheMax: number
+  /**
+   * 客户端磁盘缓存上限（**字节**，0 = 不限制）。
+   *
+   * ★ 以前是 0–3 的档位（`clientCacheMax`）：自定义大小表达不了，且与顶层的
+   *   `localCacheMaxSize` 各存一份、默认值一度不一致（界面 5 GB / 实际 1 GB）。
+   *   现在这里是权威，顶层那一份由 `alignDerivedTopLevel` 单向对齐。
+   * ★ 旧配置的档位键在 `shared/ui-settings.ts` 的 `normalizeUiSettings` 里一次性迁移。
+   */
+  clientCacheLimit: number
   hlsProxy: boolean
   skipTlsVerify: boolean
   updateMode: number
@@ -651,7 +661,6 @@ export const UI_SETTING_RANGES = {
   titleSource: [0, 1],
   scanInterval: [0, 7],
   exTab: [0, 2],
-  clientCacheMax: [0, 3],
   updateMode: [0, 2],
   logLevel: [0, 3]
 } as const satisfies Record<string, readonly [number, number]>
@@ -669,7 +678,8 @@ export const UI_BOOLEAN_KEYS = [
   'writeTags',
   'useTagTitle',
   'hlsProxy',
-  'skipTlsVerify'
+  'skipTlsVerify',
+  'hideBrandName'
 ] as const satisfies readonly (keyof ClientUiSettings)[]
 
 export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
@@ -698,6 +708,8 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   trayIcon: true,
   // 与 AppSettings 顶层那份同名字段同值起步（迷你条开），保存时双写保证不漂移
   miniAlwaysOnTop: true,
+  // 程序名默认显示：隐藏是少数人的偏好，出厂保持品牌可见
+  hideBrandName: false,
   quality: 0,
   normalize: false,
   autoPlaylist: 0,
@@ -707,7 +719,8 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
   writeTags: false,
   useTagTitle: true,
   exTab: 0,
-  clientCacheMax: 2,
+  // 出厂 5 GB：与设置页下拉的默认档一致（以前这里是档位 2，顶层那份却写 1 GB，新装即错）
+  clientCacheLimit: 5 * 1024 ** 3,
   hlsProxy: false,
   skipTlsVerify: false,
   updateMode: 0,
@@ -724,7 +737,7 @@ export const DEFAULT_UI_SETTINGS: ClientUiSettings = {
  * ★ fold（文件夹视图）只有曲库有：它按目录树浏览「服务器曲库」，收藏 / 最近播放 / 歌单
  *   都没有目录结构可折。
  */
-export const PANE_VIEW_KEYS = ['library', 'liked', 'recent', 'playlist'] as const
+export const PANE_VIEW_KEYS = ['library', 'liked', 'recent', 'playlist', 'artist', 'album'] as const
 export type PaneViewKey = (typeof PANE_VIEW_KEYS)[number]
 export type PaneViewMode = 'list' | 'grid' | 'fold'
 export type PaneViewModes = Partial<Record<PaneViewKey, PaneViewMode>>
@@ -734,7 +747,10 @@ const PANE_VIEW_MODE_SETS = {
   library: ['list', 'grid', 'fold'],
   liked: ['list', 'grid'],
   recent: ['list', 'grid'],
-  playlist: ['list', 'grid']
+  playlist: ['list', 'grid'],
+  // 歌手页 / 专辑页只有列表与缩略图（没有目录树可折）
+  artist: ['list', 'grid'],
+  album: ['list', 'grid']
 } as const
 
 /** 某一页允许的视图档并集（hook 的 view/choose/show 按它收窄，别处不要再抄字面量） */
@@ -743,7 +759,7 @@ export type PaneViewOf<K extends PaneViewKey> = (typeof PANE_VIEW_MODE_SETS)[K][
 /** 运行时白名单（归一与 resolvePaneView 共用；与 PANE_VIEW_MODE_SETS 同源同序） */
 export const PANE_VIEW_MODES: Record<PaneViewKey, readonly PaneViewMode[]> = PANE_VIEW_MODE_SETS
 
-/** 缓存缺失 / 读取失败时的默认视图（四页当前都是列表起步） */
+/** 缓存缺失 / 读取失败时的默认视图（各页当前都是列表起步） */
 export const PANE_VIEW_DEFAULT: PaneViewMode = 'list'
 
 /**
@@ -905,7 +921,7 @@ export interface AppSettings {
   /**
    * 各内容页记住的视图类型：`页键 → 档位`。
    *
-   * 与 playlistView 那个死字段的差别在**分页**：曲库 / 收藏 / 最近播放 / 歌单详情各自一份，
+   * 与 playlistView 那个死字段的差别在**分页**：曲库 / 收藏 / 最近播放 / 歌单详情 / 歌手页 / 专辑页各自一份，
    * 在哪页切过视图就只记住哪页的（页与页互不影响）。缺页 / 非法档位由 normalizePaneViewModes
    * 与 resolvePaneView 双层兜底回默认档 —— 配置是用户数据，永远不能信。
    */
@@ -1040,8 +1056,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   volumeNormalize: false,
   quality: 'original',
   allowInsecureTls: false,
-  // 与上游客户端的默认档一致：本机缓存默认给 1 GB，再多就该自己清或调小了
-  localCacheMaxSize: 1024 ** 3,
+  // 本机缓存上限：**镜像** uiSettings.clientCacheLimit（权威在那边，store 每次合并后对齐，
+  // 见 shared/ui-settings.ts 的 alignDerivedTopLevel）。默认 5 GB，与设置页下拉默认档一致。
+  localCacheMaxSize: DEFAULT_UI_SETTINGS.clientCacheLimit,
   // 默认「仅检查更新」：查一次很便宜，而「不知道自己落后了」的代价更大；嫌烦的人可以关掉
   updateMode: 'check',
   sidebarCollapsed: false,

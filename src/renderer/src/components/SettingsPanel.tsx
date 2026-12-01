@@ -40,7 +40,7 @@ import {
 import type { ApiClient } from '@/api/client'
 import { formatBytes, formatCount, formatDate, formatRelative, formatVersion } from '@/lib/format'
 import { themes } from '@/lib/data'
-import { requireClient, useAuth } from '@/state/useAuth'
+import { requireClient, tryClient, useAuth } from '@/state/useAuth'
 import { isMetadataRefreshRunning, isScanRunning, useLibrary } from '@/state/useLibrary'
 import { useClientUpdate } from '@/state/useClientUpdate'
 import { useSettings } from '@/state/useSettings'
@@ -52,7 +52,14 @@ import { StatRow } from './ui/StatRow'
 import { Tooltip } from './ui/Tooltip'
 import { ExtensionsPane } from './ExtensionsPane'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
+import type { SettingsResetResult } from '@/state/useSettingsPane'
 import { UI_SCALE, type AppInfo, type LocalCacheStats } from '@shared/ipc'
+import {
+  CLIENT_CACHE_LIMIT_MAX,
+  CLIENT_CACHE_LIMIT_MIN,
+  CLIENT_CACHE_PRESETS,
+  clampCacheLimit
+} from '@shared/ui-settings'
 import { isNewerVersion } from '@shared/version'
 import { REPO_RELEASES_URL, REPO_URL } from '@shared/links'
 import type {
@@ -330,12 +337,35 @@ const CACHE_MAX_OPTS = [
   { value: 7, label: '50 GB' },
   { value: 8, label: '100 GB' }
 ] as const satisfies readonly SelectOption[]
-const CLIENT_CACHE_MAX_OPTS = [
-  { value: 0, label: '不限制' },
-  { value: 1, label: '1 GB' },
-  { value: 2, label: '5 GB' },
-  { value: 3, label: '10 GB' }
-] as const satisfies readonly SelectOption[]
+/*
+ * 本机缓存上限：预设档 + 「自定义…」。
+ *
+ * ★ 值与落盘口径都是**字节**（uiSettings.clientCacheLimit，0 = 不限制）：以前这里是 0–3
+ *   的档位，自定义大小表达不了，且与顶层 localCacheMaxSize 的默认值一度不一致。
+ * ★ 自定义走哨兵值 -1（不可能与真实字节数撞），选中它只是打开输入弹窗，不落值。
+ */
+const CLIENT_CACHE_MAX_OPTS: readonly SelectOption<number>[] = CLIENT_CACHE_PRESETS.map(
+  (bytes) => ({
+    value: bytes,
+    label: bytes === 0 ? '不限制' : formatBytes(bytes)
+  })
+)
+const CACHE_LIMIT_CUSTOM = -1
+const CACHE_LIMIT_CUSTOM_OPT: SelectOption<number> = { value: CACHE_LIMIT_CUSTOM, label: '自定义…' }
+/** 自定义上限的单位：只有 MB / GB 两档，输入框里永远是「数值」，换算是这一处的事 */
+const CACHE_LIMIT_UNIT_OPTS: readonly SelectOption<'MB' | 'GB'>[] = [
+  { value: 'MB', label: 'MB' },
+  { value: 'GB', label: 'GB' }
+]
+
+/** 自定义上限弹窗里的数值输入 → 字节；越界返回 null（调用方就地提示，不关闭弹窗） */
+function parseCacheLimit(value: string, unit: 'MB' | 'GB'): number | null {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return null
+  const bytes = n * (unit === 'GB' ? 1024 ** 3 : 1024 ** 2)
+  if (bytes < CLIENT_CACHE_LIMIT_MIN || bytes > CLIENT_CACHE_LIMIT_MAX) return null
+  return clampCacheLimit(bytes)
+}
 
 /* 服务端缓存上限档位（字节，0 = 不限）：与 CACHE_MAX_OPTS 的档位名按位对应，
    下拉直接以字节为值读写后端配置（updateCacheConfig 收的就是字节） */
@@ -398,15 +428,6 @@ const LOG_LEVEL_OPTS = [
 
 function errText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-/** 没登录时返回 null：服务端动作的统一守卫，调用方负责把「要用先登录」说出口 */
-function tryClient(): ApiClient | null {
-  try {
-    return requireClient()
-  } catch {
-    return null
-  }
 }
 
 /** 备份文件名里的日期戳：2026-11-24 */
@@ -1229,7 +1250,7 @@ export function SettingsPane({
   settings: Settings
   /** 立即校验 → 乐观生效 → 落盘；失败抛错，由这里回滚并提示 */
   update: (patch: Partial<Settings>) => Promise<void>
-  onReset: () => Promise<void>
+  onReset: () => Promise<SettingsResetResult>
   onOpenExtension: (id: string) => void
 }) {
   // 账号区直接读会话真状态（原版读的是 useAuth 同一份）：身份卡显示登录账号与服务器，
@@ -1314,6 +1335,11 @@ export function SettingsPane({
   const [cachePathDraft, setCachePathDraft] = useState('')
   const [cacheCheck, setCacheCheck] = useState<CacheDirCheck | null>(null)
   const [cacheChecking, setCacheChecking] = useState(false)
+  // 本机缓存上限的「自定义…」弹窗：数值 + 单位，保存才落值（字节）
+  const [cacheLimitOpen, setCacheLimitOpen] = useState(false)
+  const [cacheLimitDraft, setCacheLimitDraft] = useState('')
+  const [cacheLimitUnit, setCacheLimitUnit] = useState<'MB' | 'GB'>('GB')
+  const [cacheLimitError, setCacheLimitError] = useState('')
   /* —— 网络代理的当前值（null = 尚未读到 / 未登录）与「修改」弹窗 —— */
   const [proxies, setProxies] = useState<{
     http: string | null
@@ -1459,18 +1485,19 @@ export function SettingsPane({
   }
 
   useEffect(() => {
-    if (!resetOpen && !cacheDlgOpen && !dupMenu && !proxyEdit) return
+    if (!resetOpen && !cacheDlgOpen && !cacheLimitOpen && !dupMenu && !proxyEdit) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setResetOpen(false)
         setCacheDlgOpen(false)
+        setCacheLimitOpen(false)
         setDupMenu(null)
         setProxyEdit(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [resetOpen, cacheDlgOpen, dupMenu, proxyEdit])
+  }, [resetOpen, cacheDlgOpen, cacheLimitOpen, dupMenu, proxyEdit])
 
   // 检测重复菜单：点外/任意滚动收起（fixed 定位不跟随滚动容器）
   useEffect(() => {
@@ -1529,6 +1556,28 @@ export function SettingsPane({
   const fpTotal = fpProg?.total || fpStatus?.total || 0
   const fpPercent =
     fpProg && fpTotal > 0 ? Math.min(100, Math.floor((fpProg.computed * 100) / fpTotal)) : 0
+
+  /*
+   * 缓存上限下拉：预设档 +（当前值不在预设里时的）自定义项 + 「自定义…」。
+   * ★ 当前值必须能在选项里找到：Select 用 value 找当前项，找不到会退回第一项 ——
+   *   那会把「不限制」显示成当前值，与真实配置不符。
+   */
+  const cacheLimitPreset = CLIENT_CACHE_MAX_OPTS.some((o) => o.value === settings.clientCacheLimit)
+  const cacheLimitOptions: readonly SelectOption<number>[] = [
+    ...CLIENT_CACHE_MAX_OPTS,
+    ...(cacheLimitPreset
+      ? []
+      : [
+          {
+            value: settings.clientCacheLimit,
+            label:
+              settings.clientCacheLimit > 0
+                ? `自定义 · ${formatBytes(settings.clientCacheLimit)}`
+                : '不限制'
+          }
+        ]),
+    CACHE_LIMIT_CUSTOM_OPT
+  ]
 
   // 进页先各读一次：面板可能比任务晚到，不读就会把「明明在扫」画成空闲
   useEffect(() => {
@@ -1869,6 +1918,34 @@ export function SettingsPane({
       .catch((error: unknown) => notify('清理失败：' + errText(error)))
   }
 
+  /*
+   * 本机缓存上限的「自定义…」：下拉里选中它只开弹窗，不动值。
+   * 预填当前值（≥1 GB 用 GB，否则 MB），保存时按 MB 取整后落字节。
+   */
+  const openCacheLimit = (): void => {
+    const bytes = settings.clientCacheLimit > 0 ? settings.clientCacheLimit : 5 * 1024 ** 3
+    const useGb = bytes >= 1024 ** 3
+    setCacheLimitUnit(useGb ? 'GB' : 'MB')
+    setCacheLimitDraft(String(+(bytes / (useGb ? 1024 ** 3 : 1024 ** 2)).toFixed(2)))
+    setCacheLimitError('')
+    setCacheLimitOpen(true)
+  }
+
+  const saveCacheLimit = (): void => {
+    const bytes = parseCacheLimit(cacheLimitDraft, cacheLimitUnit)
+    if (bytes === null) {
+      // 不关弹窗：让用户就地改，别把刚输入的数字吞掉
+      setCacheLimitError(
+        `请输入 ${formatBytes(CLIENT_CACHE_LIMIT_MIN)} – ${formatBytes(CLIENT_CACHE_LIMIT_MAX)} 之间的数值`
+      )
+      return
+    }
+    setCacheLimitOpen(false)
+    void update({ clientCacheLimit: bytes })
+      .then(() => notify(`缓存上限已设为 ${formatBytes(bytes)} · 重启应用后生效`))
+      .catch((error: unknown) => notify('保存失败：' + errText(error)))
+  }
+
   /** 缓存目录弹窗里的「验证」：只问后端这个目录能不能用，不动配置 */
   const verifyCachePath = (): void => {
     const client = tryClient()
@@ -2189,21 +2266,8 @@ export function SettingsPane({
                     : '登录后曲库与歌单跟随账号；本地模式下与账号无关的设置照常生效'}
                 </span>
               </div>
-              <Row title="启动时" sub="打开应用时停在哪一页">
-                <div className="sr-ctl">
-                  <Select
-                    label="启动时"
-                    value={settings.startup}
-                    options={STARTUP_OPTS}
-                    onChange={set('startup')}
-                  />
-                </div>
-              </Row>
-              <Row title="记忆播放进度" sub="从上次听到的位置继续，不从头开始">
-                <Toggle on={settings.rememberProgress} onChange={set('rememberProgress')} />
-              </Row>
-              <Row title="自动播放下一首" sub="当前曲目结束后接着播队列里的下一首">
-                <Toggle on={settings.autoNext} onChange={set('autoNext')} />
+              <Row title="隐藏程序名" sub="隐藏程序左上角的‘SONGLOFT’">
+                <Toggle on={settings.hideBrandName} onChange={set('hideBrandName')} />
               </Row>
               <Row title="关闭窗口时最小化到托盘" sub="开启后窗口不会退出，托盘图标继续控制播放">
                 <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
@@ -2246,49 +2310,53 @@ export function SettingsPane({
                   </div>
                 </div>
               </Row>
-              {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css），344px 双列。
+              {/* 皮肤卡：与原「换肤」浮层同一套 theme-card / tp-* 样式（theme.css）。
+                宽屏一行 3 张（6 卡正好 2 行，卡宽与原双列几乎一致），容器不够 520px 时
+                回落双列——两档由容器查询裁决，跟随设置页实际内容宽（侧栏折叠 / 窗口缩放都算）。
                 「配色皮肤」信息行已删——卡片自带名字与勾选态，标题行是冗余的。 */}
-              <div className="theme-grid mx-auto grid gap-2.5 w-[344px] max-w-full grid-cols-[1fr_1fr]">
-                {themes.map((t) => (
-                  <div
-                    key={t.id}
-                    className={`theme-card${settings.theme === t.id ? ' active' : ''}`}
-                    onClick={() => set('theme')(t.id)}
-                  >
-                    <div className={`tp tp-${t.id}${settings.themeMode === 'dark' ? ' dk' : ''}`}>
-                      <div className="tp-top">
-                        <i></i>
-                        <i></i>
-                        <i></i>
-                      </div>
-                      <div className="tp-bd">
-                        <div className="tp-side">
+              <div className="@container mx-auto w-full max-w-[520px]">
+                <div className="theme-grid grid gap-2.5 w-full max-w-full grid-cols-[1fr_1fr] @min-[520px]:grid-cols-[1fr_1fr_1fr]">
+                  {themes.map((t) => (
+                    <div
+                      key={t.id}
+                      className={`theme-card${settings.theme === t.id ? ' active' : ''}`}
+                      onClick={() => set('theme')(t.id)}
+                    >
+                      <div className={`tp tp-${t.id}${settings.themeMode === 'dark' ? ' dk' : ''}`}>
+                        <div className="tp-top">
                           <i></i>
                           <i></i>
                           <i></i>
                         </div>
-                        <div className="tp-main">
-                          <div className="tp-head">
-                            <i className="tp-cv"></i>
-                            <span className="tp-tx">
-                              <i></i>
-                              <i></i>
-                            </span>
-                          </div>
-                          <i className="tp-prog">
+                        <div className="tp-bd">
+                          <div className="tp-side">
                             <i></i>
-                          </i>
-                          <i className="tp-line"></i>
-                          <i className="tp-line s"></i>
+                            <i></i>
+                            <i></i>
+                          </div>
+                          <div className="tp-main">
+                            <div className="tp-head">
+                              <i className="tp-cv"></i>
+                              <span className="tp-tx">
+                                <i></i>
+                                <i></i>
+                              </span>
+                            </div>
+                            <i className="tp-prog">
+                              <i></i>
+                            </i>
+                            <i className="tp-line"></i>
+                            <i className="tp-line s"></i>
+                          </div>
                         </div>
                       </div>
+                      <div className="tn">
+                        {t.label}
+                        <Icon name="i-check" className="check" />
+                      </div>
                     </div>
-                    <div className="tn">
-                      {t.label}
-                      <Icon name="i-check" className="check" />
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
               {/* 自定义颜色：在所选皮肤之上覆盖主题色 / 底色 / 文字色（明暗各存一份），
                 其余层级色由 useSettings 用 color-mix 从生效值派生；留空跟随主题 */}
@@ -2565,32 +2633,51 @@ export function SettingsPane({
               </Row>
             </section>
 
-            {/* 音质上限 / 音量均衡都依赖后端转码与 ffmpeg，本地模式不提供这一节 */}
-            {loggedIn ? (
-              <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
-                <SecTitle label="播放" />
-                <Row
-                  title="音质上限"
-                  sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理"
-                >
-                  <div className="sr-ctl">
-                    <Select
-                      label="音质上限"
-                      value={settings.quality}
-                      options={QUALITY_OPTS}
-                      onChange={set('quality')}
-                    />
-                  </div>
-                </Row>
-                <Row
-                  title="音量均衡"
-                  tag
-                  sub="启用 EBU R128 响度均衡，消除不同音源之间的音量差异。需要 ffmpeg，会增加 CPU 和首次播放延迟"
-                >
-                  <Toggle on={settings.normalize} onChange={set('normalize')} />
-                </Row>
-              </section>
-            ) : null}
+            {/* 播放分区常驻：启动行为三项与登录无关（本地模式同样生效）；
+                音质上限 / 音量均衡依赖后端转码与 ffmpeg，仅登录态渲染 */}
+            <section id="sec-play" className="set-pane on mb-8" aria-label="播放">
+              <SecTitle label="播放" />
+              <Row title="启动时" sub="打开应用时停在哪一页">
+                <div className="sr-ctl">
+                  <Select
+                    label="启动时"
+                    value={settings.startup}
+                    options={STARTUP_OPTS}
+                    onChange={set('startup')}
+                  />
+                </div>
+              </Row>
+              <Row title="记忆播放进度" sub="从上次听到的位置继续，不从头开始">
+                <Toggle on={settings.rememberProgress} onChange={set('rememberProgress')} />
+              </Row>
+              <Row title="自动播放下一首" sub="当前曲目结束后接着播队列里的下一首">
+                <Toggle on={settings.autoNext} onChange={set('autoNext')} />
+              </Row>
+              {loggedIn ? (
+                <>
+                  <Row
+                    title="音质上限"
+                    sub="只有后端配了对应转码等级才有效；「原始」表示不做任何处理"
+                  >
+                    <div className="sr-ctl">
+                      <Select
+                        label="音质上限"
+                        value={settings.quality}
+                        options={QUALITY_OPTS}
+                        onChange={set('quality')}
+                      />
+                    </div>
+                  </Row>
+                  <Row
+                    title="音量均衡"
+                    tag
+                    sub="启用 EBU R128 响度均衡，消除不同音源之间的音量差异。需要 ffmpeg，会增加 CPU 和首次播放延迟"
+                  >
+                    <Toggle on={settings.normalize} onChange={set('normalize')} />
+                  </Row>
+                </>
+              ) : null}
+            </section>
 
             {loggedIn ? (
               <section id="sec-library" className="set-pane on mb-8" aria-label="音乐库">
@@ -3283,14 +3370,27 @@ export function SettingsPane({
                 />
                 <Row
                   title="最大缓存大小"
-                  sub="超出上限后 Chromium 按最近最少使用淘汰文件；重启应用后生效"
+                  sub={
+                    clientStats && clientStats.maxSize !== settings.clientCacheLimit
+                      ? `已改为 ${settings.clientCacheLimit > 0 ? formatBytes(settings.clientCacheLimit) : '不限制'}，重启应用后生效（当前生效 ${cacheMaxLabel(clientStats.maxSize)}）`
+                      : '超出上限后 Chromium 按最近最少使用淘汰文件；重启应用后生效'
+                  }
                 >
                   <div className="sr-ctl">
                     <Select
                       label="最大缓存大小"
-                      value={settings.clientCacheMax}
-                      options={CLIENT_CACHE_MAX_OPTS}
-                      onChange={set('clientCacheMax')}
+                      value={settings.clientCacheLimit}
+                      options={cacheLimitOptions}
+                      onChange={(value) => {
+                        // 「自定义…」只开弹窗，不落值（哨兵值不进配置）
+                        if (value === CACHE_LIMIT_CUSTOM) {
+                          openCacheLimit()
+                          return
+                        }
+                        void update({ clientCacheLimit: value }).catch((error: unknown) =>
+                          notify('保存失败：' + errText(error))
+                        )
+                      }}
                     />
                   </div>
                 </Row>
@@ -3521,10 +3621,13 @@ export function SettingsPane({
                     </Tooltip>
                   </div>
                   <p className="sd-p">
-                    常规 / 播放 / 音乐库 / 缓存 / 网络 /
-                    快捷键六页的选项都会回到初始值，主题回到暮紫。
+                    常规 / 播放 / 音乐库 / 缓存 / 网络页的选项都会回到初始值，主题回到暮紫。
                     <br />
-                    登录状态、访问令牌、曲库与歌单不受影响。
+                    已登录时，音量归一化、自动歌单、标题来源、扫描间隔、指纹、写标签、HLS
+                    代理与日志级别也会同步复位到服务器。
+                    <br />
+                    不受影响：登录状态与访问令牌、曲库与歌单、最近播放与播放进度、已装插件的来源记录；
+                    服务器上的排除目录、代理与服务端缓存配置同样保持原样。
                   </p>
                   <div className="sd-f">
                     <button className="btn-soft" onClick={() => setResetOpen(false)}>
@@ -3542,7 +3645,24 @@ export function SettingsPane({
                         setActiveSub('')
                         go('sec-general')
                         void onReset()
-                          .then(() => notify('已恢复默认设置 · 主题回到暮紫'))
+                          .then((result: SettingsResetResult) => {
+                            /*
+                             * 三级提示：本机一定成功了，差别在服务端那一半。
+                             * ★ 不能笼统报「已恢复默认」—— 服务端没同步时，下次启动
+                             *   syncServer 会把旧值拉回来，用户会以为复位自己失效了。
+                             */
+                            if (result.server === 'failed') {
+                              notify(
+                                `本地已恢复默认 · 服务端同步失败：${result.error ?? '未知原因'}`
+                              )
+                              return
+                            }
+                            notify(
+                              result.server === 'skipped'
+                                ? '已恢复默认设置 · 未登录，服务端设置未同步'
+                                : '已恢复默认设置 · 主题回到暮紫'
+                            )
+                          })
                           .catch((error: unknown) => notify('恢复默认失败：' + errText(error)))
                         // 排除项的权威在服务端，且「恢复默认」不该把出厂示例写回服务器：
                         // 本地先落回示例值，有会话就用服务端真值盖回来
@@ -3655,6 +3775,84 @@ export function SettingsPane({
                       取消
                     </button>
                     <button className="lib-primary" onClick={saveCachePath}>
+                      保存
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )
+          : null}
+
+        {/*
+          本机缓存上限的「自定义…」：数值 + 单位，保存才落值。
+          复用缓存目录那套弹窗外壳（.set-mask / .set-dlg / .cache-path），不新增设计体系。
+        */}
+        {cacheLimitOpen
+          ? createPortal(
+              <div className="set-mask open">
+                <div
+                  className="set-dlg"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="cache-limit-title"
+                >
+                  <div className="sd-h">
+                    <b id="cache-limit-title">自定义缓存上限</b>
+                    <Tooltip content="关闭">
+                      <button
+                        className="sd-x"
+                        onClick={() => setCacheLimitOpen(false)}
+                        aria-label="关闭"
+                      >
+                        <Icon name="i-close" className="h-[13px] w-[13px]" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                  <p className="sd-p">
+                    可用范围 {formatBytes(CLIENT_CACHE_LIMIT_MIN)} –{' '}
+                    {formatBytes(CLIENT_CACHE_LIMIT_MAX)}，按 MB 取整。
+                    <br />
+                    超出上限后 Chromium 按最近最少使用淘汰文件；重启应用后生效。
+                  </p>
+                  <div className="cache-limit-row">
+                    <input
+                      className="cache-path"
+                      type="number"
+                      min={1}
+                      step="any"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      aria-label="缓存上限数值"
+                      value={cacheLimitDraft}
+                      onChange={(e) => {
+                        setCacheLimitDraft(e.target.value)
+                        setCacheLimitError('')
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          saveCacheLimit()
+                        }
+                      }}
+                    />
+                    <Select
+                      label="单位"
+                      inModal
+                      value={cacheLimitUnit}
+                      options={CACHE_LIMIT_UNIT_OPTS}
+                      onChange={(unit) => {
+                        setCacheLimitUnit(unit)
+                        setCacheLimitError('')
+                      }}
+                    />
+                  </div>
+                  {cacheLimitError ? <p className="cache-limit-err">{cacheLimitError}</p> : null}
+                  <div className="sd-f">
+                    <button className="btn-soft" onClick={() => setCacheLimitOpen(false)}>
+                      取消
+                    </button>
+                    <button className="lib-primary" onClick={saveCacheLimit}>
                       保存
                     </button>
                   </div>

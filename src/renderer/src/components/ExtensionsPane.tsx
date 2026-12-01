@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { isDisplayable, type JSPlugin } from '@shared/plugin'
+import type { ApiClient } from '@/api/client'
 import { useAuth } from '@/state/useAuth'
+import { usePluginUpdates } from '@/state/usePluginUpdates'
 import { useOrderedPlugins, usePlugins } from '@/state/usePlugins'
+import { useSettings } from '@/state/useSettings'
 import { toast } from '@/state/useToasts'
 import type { InstalledExt } from '@/lib/extensions'
+import type { PluginUpdateInfo } from '@/lib/plugin-updates'
 import { pluginToInstalledExt } from '@/lib/plugin-view'
 import { togglePlugin, uninstallPlugin } from '@/lib/plugin-actions'
 import {
@@ -11,7 +15,6 @@ import {
   cleanupPluginStorage,
   installFromRegistry,
   refreshRegistry,
-  updateAllPlugins,
   updatePlugin,
   uploadPlugin
 } from '@/api/plugins'
@@ -39,7 +42,7 @@ export function ExtensionsPane({
   const keepAlive = usePlugins((s) => s.keepAlive)
   const storeLoading = usePlugins((s) => s.loading)
   const storeError = usePlugins((s) => s.error)
-  const [updates, setUpdates] = useState<Record<number, string>>({})
+  const updates = usePluginUpdates((s) => s.updates)
   const [reinstalling, setReinstalling] = useState<string | null>(null)
   const client = useAuth((s) => s.client)
   const authStatus = useAuth((s) => s.status)
@@ -55,14 +58,21 @@ export function ExtensionsPane({
     }
   }, [])
   useEffect(() => {
-    if (active && client) void load()
+    if (!active || !client) return
+    void load().then(() => {
+      if (useAuth.getState().client === client) {
+        return usePluginUpdates
+          .getState()
+          .refreshRegistryUpdates(client, usePlugins.getState().plugins)
+      }
+    })
   }, [active, client, load])
 
   const toExt = useCallback(
     (p: JSPlugin): InstalledExt =>
       pluginToInstalledExt(p, {
         pinned: keepAlive.includes(p.entryPath),
-        update: updates[p.id]
+        update: updates[p.id]?.version
       }),
     [keepAlive, updates]
   )
@@ -102,47 +112,86 @@ export function ExtensionsPane({
     const p = pluginById(id)
     const api = useAuth.getState().client
     if (!p || !api) return
-    void checkPluginUpdate(api, p.id)
-      .then((res) => {
-        if (res.hasUpdate) {
-          setUpdates((prev) => ({ ...prev, [p.id]: res.remoteVersion }))
-          toast(`「${p.name}」有新版 v${res.remoteVersion}`)
-        } else {
-          toast(`「${p.name}」已是最新版`)
-        }
+    const check = async () => {
+      const store = usePluginUpdates.getState()
+      if (p.updateUrl) {
+        const result = await checkPluginUpdate(api, p.id)
+        if (useAuth.getState().client !== api) return
+        if (result.hasUpdate) store.applySelfUpdate(p.id, result.remoteVersion)
+      } else {
+        await store.refreshRegistryUpdates(api, usePlugins.getState().plugins, { force: true })
+        if (useAuth.getState().client !== api) return
+        const error = usePluginUpdates.getState().error
+        if (error) throw new Error(error)
+      }
+      const info = usePluginUpdates.getState().updates[p.id]
+      toast(info ? `「${p.name}」有新版 v${info.version}` : `「${p.name}」已是最新版`)
+    }
+    void check().catch((e: unknown) =>
+      toast('检查更新失败', 'error', e instanceof Error ? e.message : undefined)
+    )
+  }
+  const installUpdate = async (api: ApiClient, plugin: JSPlugin, info: PluginUpdateInfo) => {
+    const isCurrent = () => useAuth.getState().client === api
+    if (!isCurrent()) return
+    let version = info.version
+    if (info.source === 'self') {
+      const updated = await updatePlugin(api, plugin.id)
+      if (!isCurrent()) return
+      usePlugins.getState().applyUpdated(updated)
+      version = updated.version
+    } else {
+      if (!info.downloadUrl) throw new Error('找不到扩展更新包')
+      const result = await installFromRegistry(api, {
+        downloadUrl: info.downloadUrl,
+        sourceUrl: info.sourceUrl,
+        githubProxy: info.githubProxy
       })
-      .catch((e: unknown) =>
-        toast('检查更新失败', 'error', e instanceof Error ? e.message : undefined)
-      )
+      if (!result.success || result.failed) {
+        throw new Error(result.message || result.results[0]?.error || '更新失败')
+      }
+      if (!isCurrent()) return
+      if (info.source === 'github' && info.githubRepoId != null) {
+        const { settings, patch } = useSettings.getState()
+        await patch({
+          githubInstalls: {
+            ...settings.githubInstalls,
+            [plugin.entryPath]: { repositoryId: info.githubRepoId, version }
+          }
+        })
+      }
+      if (isCurrent()) await load()
+    }
+    if (!isCurrent()) return
+    usePluginUpdates.getState().clearUpdate(plugin.id)
+    return version
   }
   const onUpdate = (id: string) => {
     const p = pluginById(id)
     const api = useAuth.getState().client
     if (!p || !api) return
-    void updatePlugin(api, p.id)
-      .then((updated) => {
-        usePlugins.getState().applyUpdated(updated)
-        setUpdates((prev) => {
-          const next = { ...prev }
-          delete next[p.id]
-          return next
-        })
-        toast(`「${p.name}」已更新至 v${updated.version}`, 'success')
+    const info = usePluginUpdates.getState().updates[p.id]
+    if (!info) return
+    void installUpdate(api, p, info)
+      .then((version) => {
+        if (version) toast(`「${p.name}」已更新至 v${version}`, 'success')
       })
       .catch((e: unknown) => toast('更新失败', 'error', e instanceof Error ? e.message : undefined))
   }
   const onUpdateAll = () => {
     const api = useAuth.getState().client
     if (!api) return
-    void updateAllPlugins(api)
-      .then((res) => {
-        toast(`已更新 ${res.updated} 个扩展，跳过 ${res.skipped} 个`, 'success')
-        setUpdates({})
-        return load()
-      })
-      .catch((e: unknown) =>
-        toast('批量更新失败', 'error', e instanceof Error ? e.message : undefined)
-      )
+    const run = async () => {
+      let done = 0
+      for (const [id, info] of Object.entries(usePluginUpdates.getState().updates)) {
+        const plugin = pluginById(id)
+        if (plugin && (await installUpdate(api, plugin, info))) done++
+      }
+      if (useAuth.getState().client === api) toast(`已更新 ${done} 个扩展`, 'success')
+    }
+    void run().catch((e: unknown) =>
+      toast('批量更新失败', 'error', e instanceof Error ? e.message : undefined)
+    )
   }
   const onReinstall = async (id: string) => {
     const plugin = pluginById(id)
@@ -175,11 +224,8 @@ export function ExtensionsPane({
         if (!result.success) throw new Error(result.results[0]?.error || '服务器未完成安装')
         await load()
       }
-      setUpdates((prev) => {
-        const next = { ...prev }
-        delete next[plugin.id]
-        return next
-      })
+      if (useAuth.getState().client !== api) return
+      usePluginUpdates.getState().clearUpdate(plugin.id)
       toast('扩展已重新安装', 'success')
     } catch (error) {
       toast('重新安装失败', 'error', error instanceof Error ? error.message : undefined)

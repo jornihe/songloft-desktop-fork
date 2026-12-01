@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import type { Song } from '@/lib/data'
 import type { RadioRow } from '@/lib/dataset'
-import { CARD, CV, GS_FLOW, LT_FLOW, RB, ROW } from '@/lib/wbui'
+import { CARD, CV, GS_FLOW, LT_FLOW, RB, RMI, RMH, ROW } from '@/lib/wbui'
 import { usePlayer } from '@/state/usePlayer'
 import { usePlaylists } from '@/state/usePlaylists'
 import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { Tooltip } from './ui/Tooltip'
 import { LibraryList, TrackRow, useExplorerRowClick } from './LibraryCore'
+import { menuKeys, ptRect, useRmenu } from './rmenu'
 
 const FOOT = 'lt-foot border-line border-t text-ink-3 flex-none text-micro mt-1 pb-0 pt-1.5 px-1.5'
 const LIB_SCROLL =
@@ -195,7 +197,8 @@ function treeStat(node: TreeNode): { songs: number; dirs: number } {
   return { songs, dirs }
 }
 
-const FS_SONGS =
+/** 骨架屏复用的目录树几何（只导出常量，不改组件逻辑） */
+export const FS_SONGS =
   'lt fs-songs [&_.c-a]:flex-none [&_.c-a]:h-6 [&_.c-a]:rounded [&_.c-a]:w-6 [&_.c-act]:items-center [&_.c-act]:flex [&_.c-act]:flex-none [&_.c-act]:gap-0.5 [&_.c-act]:justify-end [&_.c-act]:w-11 [&_.c-b]:text-ink-3 [&_.c-b]:flex-[1.5] [&_.c-b]:text-label [&_.c-b]:min-w-0 [&_.c-b]:overflow-hidden [&_.c-b]:text-ellipsis [&_.c-b]:whitespace-nowrap [&_.c-bd]:items-center [&_.c-bd]:flex [&_.c-bd]:flex-none [&_.c-bd]:w-10 [&_.c-d]:text-ink-3 [&_.c-d]:flex-none [&_.c-d]:text-micro [&_.c-d]:tabular-nums [&_.c-d]:text-right [&_.c-d]:w-8.5 [&_.c-n]:text-ink-3 [&_.c-n]:flex-none [&_.c-n]:text-micro [&_.c-n]:tabular-nums [&_.c-n]:text-right [&_.c-n]:w-4 [&_.c-r]:text-ink-3 [&_.c-r]:flex-none [&_.c-r]:text-label [&_.c-r]:overflow-hidden [&_.c-r]:text-ellipsis [&_.c-r]:whitespace-nowrap [&_.c-r]:w-[118px] [&_.c-t]:items-center [&_.c-t]:text-ink [&_.c-t]:flex [&_.c-t]:flex-[1.3] [&_.c-t]:text-ui [&_.c-t]:gap-1.5 [&_.c-t]:min-w-0 [&_.c-t]:overflow-hidden [&_.c-t_.hid-tag]:flex-none [&_.c-t_.tt]:min-w-0 [&_.c-t_.tt]:overflow-hidden [&_.c-t_.tt]:text-ellipsis [&_.c-t_.tt]:whitespace-nowrap [&_.c-x]:text-ink-3 [&_.c-x]:flex-none [&_.c-x]:text-micro [&_.c-x]:overflow-hidden [&_.c-x]:text-ellipsis [&_.c-x]:whitespace-nowrap [&_.c-x]:w-23.5 flex flex-col gap-[1px] min-h-0 overflow-hidden [&_.lt-row]:h-6.5 mb-[5px] min-w-0 mt-[3px] mx-0'
 
 function FolderSongs({
@@ -228,14 +231,15 @@ function FolderSongs({
           selected={false}
           picked={selection?.has(s.id) ?? false}
           withSrc
-          onSelect={(_, e) => rowClick(i, e)}
+          onSelect={rowClick}
         />
       ))}
     </div>
   )
 }
 
-const FROW =
+/** 骨架屏复用的目录行几何（只导出常量，不改组件逻辑） */
+export const FROW =
   'frow dir [&.dir:hover_.fgo]:opacity-85 [&.dir]:cursor-pointer [&_.fcvt:hover]:bg-surface [&_.fcvt:hover]:text-accent [&_.fcvt]:text-ink-2 [&_.fcvt]:grid [&_.fcvt]:flex-none [&_.fcvt]:h-[13px] [&_.fcvt]:place-items-center [&_.fcvt]:rounded-ctl [&_.fcvt]:w-[13px] [&_.fcvt_.icon]:duration-150 [&_.fcvt_.icon]:h-2.5 [&_.fcvt_.icon]:[transform:rotate(-90deg)] [&_.fcvt_.icon]:transition-[transform] [&_.fcvt_.icon]:w-2.5 [&_.fdot]:flex-1 [&_.fdot]:min-w-1.5 [&_.fgo]:items-center [&_.fgo]:text-accent [&_.fgo]:flex [&_.fgo]:duration-150 [&_.fgo]:flex-none [&_.fgo]:text-micro [&_.fgo]:gap-[1px] [&_.fgo]:justify-end [&_.fgo]:opacity-0 [&_.fgo]:transition-all [&_.fgo]:whitespace-nowrap [&_.fgo]:w-8 [&_.fgo_.icon]:h-[9px] [&_.fgo_.icon]:[transform:rotate(-90deg)] [&_.fgo_.icon]:w-[9px] [&_.fico]:text-accent [&_.fico]:flex-none [&_.fico]:h-[13px] [&_.fico]:opacity-80 [&_.fico]:w-[13px] [&_.fmeta]:text-ink-3 [&_.fmeta]:flex-none [&_.fmeta]:text-micro [&_.fmeta]:tabular-nums [&_.fnm]:text-ink-2 [&_.fnm]:flex-[0_1_auto] [&_.fnm]:text-label [&_.fnm]:min-w-0 [&_.fnm]:overflow-hidden [&_.fnm]:text-ellipsis [&_.fnm]:whitespace-nowrap items-center flex duration-150 gap-1.5 h-[23px] hover:bg-surface-2 px-1.5 py-0 rounded-ctl transition-all'
 
 function FolderNode({
@@ -424,15 +428,26 @@ const RAD_TAG =
 const RAD_PLAY =
   'rad-play [&_.icon]:fill-current [&_.icon]:h-[9px] [&_.icon]:stroke-none [&_.icon]:w-[9px] bg-accent text-white grid flex-none h-5.5 place-items-center rounded-full shadow-[0_2px_6px_rgba(127,119,221,.32)] w-5.5'
 
+/** 电台行菜单与歌曲行菜单共用的分隔线（MusicPanes 的 RM_SEP 同款字符串，避免新增类名计数） */
+const RM_SEP_RADIO = <i className="rm-sep bg-line block h-[1px] mx-0.5 my-1"></i>
+
+type RadioStationRow = RadioRow & { vid?: boolean }
+
 export function RadioList({
   stations,
   favAll = false,
-  onPlay
+  onPlay,
+  onQueue,
+  onDelete
 }: {
-  stations: (RadioRow & { vid?: boolean })[]
+  stations: RadioStationRow[]
   favAll?: boolean
   /** 点播放/暂停钮：true = 要播这个台；false = 要暂停（调用方转给播放器，这里只上报意图） */
-  onPlay?: (station: RadioRow & { vid?: boolean }, play: boolean) => void
+  onPlay?: (station: RadioStationRow, play: boolean) => void
+  /** 菜单「下一首播放 / 加入播放队列」：父级持有原始 Song（按流地址对回），这里只上报意图 */
+  onQueue?: (station: RadioStationRow, pos: 'next' | 'end') => void
+  /** 菜单「删除电台」（危险项）：父级负责确认与真删；不传就不渲染这一条（收藏口径） */
+  onDelete?: (station: RadioStationRow) => void
 }) {
   const [copied, setCopied] = useState('')
   // mock 行（无 songId）仍走本地记账；真数据行读真实收藏集合（内置歌单 2，loadFavorites 同步）
@@ -450,6 +465,36 @@ export function RadioList({
     return song ? song.source_url || song.url || '' : ''
   })
 
+  /*
+   * 行级「⋯ / 右键」菜单（曲库 · 电台 与 收藏 · 电台 两个调用点共用这一份）：
+   * • ⋯ 点击开合（右对齐 anchor）+ 行右键（鼠标点点锚），与歌曲行 openMenu 同一规则；
+   * • closeSel 豁免 [data-rad-more]（⋯ 自己 toggle / 开着时点另一行 ⋯ = 挪菜单，
+   *   对齐 ExtensionsManage 的 data-ext-more 先例 —— 否则 document click 监听会把
+   *   React 处理器刚开的菜单在同一次派发里关掉，表现为「点了没反应」）；
+   * • ctxSel 豁免 [data-rad]：开着时右键另一行 = 挪菜单，而不是被监听「先关再开」抵消。
+   */
+  const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useRmenu(menu, setMenu, menuRef, {
+    closeSel: '[data-rmenu],[data-rad-more]',
+    ctxSel: '[data-rmenu],[data-rad]'
+  })
+
+  // 菜单 id = 行流地址（父级对回原始 Song 的同一把钥匙；AddRadioModal 已挡重名重址）
+  const openMenu = (r: RadioStationRow, e: MouseEvent<HTMLElement>) => {
+    const id = r.url || r.n
+    if (e.type === 'contextmenu') {
+      e.preventDefault()
+      setMenu({ id, rect: ptRect(e.clientX, e.clientY) })
+      return
+    }
+    if (menu && menu.id === id) {
+      setMenu(null)
+      return
+    } // 再点同一个 ⋯ = 收起
+    setMenu({ id, rect: e.currentTarget.getBoundingClientRect() })
+  }
+
   const copy = (r: RadioRow) => {
     try {
       navigator.clipboard?.writeText(r.url)
@@ -458,6 +503,45 @@ export function RadioList({
     }
     setCopied(r.n)
     window.setTimeout(() => setCopied((v) => (v === r.n ? '' : v)), 1300)
+  }
+
+  // 收藏切换的真源：行内红心与菜单「收藏/取消收藏」都走这里（favAll 页签恒为已收藏）
+  const isFav = (r: RadioStationRow) =>
+    favAll || (r.songId != null ? favoriteIds.has(r.songId) : !!localFavs[r.n])
+  const toggleFav = (r: RadioStationRow) => {
+    // 真数据行 → 内置歌单 2（电台收藏）；mock 行退回本地记账
+    if (r.songId != null) void setFavorite(r.songId, !isFav(r), { radio: true })
+    else setLocalFavs((m) => ({ ...m, [r.n]: !m[r.n] }))
+  }
+
+  const menuRow = menu ? (stations.find((r) => (r.url || r.n) === menu.id) ?? null) : null
+  const menuOn = !!(menuRow && playing && currentUrl === menuRow.url)
+  const menuAct = (k: string) => {
+    if (!menuRow) {
+      setMenu(null)
+      return
+    }
+    setMenu(null)
+    if (k === 'play') {
+      // 与行内播放钮同口径：地址失效的台不起播
+      if (menuRow.live) onPlay?.(menuRow, !menuOn)
+      return
+    }
+    if (k === 'next' || k === 'queue') {
+      onQueue?.(menuRow, k === 'next' ? 'next' : 'end')
+      return
+    }
+    if (k === 'copy') {
+      copy(menuRow)
+      return
+    }
+    if (k === 'fav') {
+      toggleFav(menuRow)
+      return
+    }
+    if (k === 'del') {
+      onDelete?.(menuRow)
+    }
   }
 
   return (
@@ -470,7 +554,7 @@ export function RadioList({
       >
         {stations.map((r) => {
           const on = playing && currentUrl === r.url
-          const fav = favAll || (r.songId != null ? favoriteIds.has(r.songId) : !!localFavs[r.n])
+          const fav = isFav(r)
           const title = on
             ? '暂停'
             : r.live
@@ -483,6 +567,7 @@ export function RadioList({
               key={r.songId ?? r.n}
               data-rad={r.n}
               className={`${RAD}${r.live ? '' : ' off'}${on ? ' on' : ''}`}
+              onContextMenu={(e) => openMenu(r, e)}
             >
               <div className="rad-row items-center flex gap-[9px] px-[9px] py-[7px]">
                 <span className={`${RAD_LOGO}${r.cv}`}>
@@ -526,17 +611,23 @@ export function RadioList({
                   <button
                     className={`rowbtn fav ${RB}${fav ? ' on' : ''}`}
                     aria-pressed={fav ? 'true' : 'false'}
-                    onClick={() => {
-                      // 真数据行 → 内置歌单 2（电台收藏）；mock 行退回本地记账
-                      if (r.songId != null) void setFavorite(r.songId, !fav, { radio: true })
-                      else setLocalFavs((m) => ({ ...m, [r.n]: !m[r.n] }))
-                    }}
+                    onClick={() => toggleFav(r)}
                   >
                     <Icon name="i-heart" />
                   </button>
                 </Tooltip>
                 <Tooltip content="更多操作">
-                  <button className={`rowbtn ${RB}`} aria-haspopup="menu">
+                  <button
+                    className={`rowbtn ${RB}`}
+                    aria-haspopup="menu"
+                    aria-expanded={menu && menu.id === (r.url || r.n) ? 'true' : undefined}
+                    data-rad-more=""
+                    onClick={(e) => {
+                      // 歌曲行 ⋯ 同款：别让 click 冒泡进 document 收起监听，把刚开的菜单抵消掉
+                      e.stopPropagation()
+                      openMenu(r, e)
+                    }}
+                  >
                     <Icon name="i-more" />
                   </button>
                 </Tooltip>
@@ -546,6 +637,59 @@ export function RadioList({
         })}
       </div>
       {footHTML(stations.length + ' 个电台 · 顺序巡台 · 点地址可复制 · 地址失效的台会标灰')}
+      {menu && menuRow ? (
+        <div
+          ref={menuRef}
+          className="rmenu outline-none"
+          role="menu"
+          tabIndex={-1}
+          onKeyDown={menuKeys}
+          onContextMenu={(e) => e.preventDefault()}
+          data-rmenu={menuRow.n}
+        >
+          <div className={RMH}>{menuRow.n}</div>
+          <button className={RMI} role="menuitem" data-rm="play" onClick={() => menuAct('play')}>
+            <Icon name={menuOn ? 'i-pause' : 'i-play'} />
+            <span>{menuOn ? '暂停' : '播放'}</span>
+          </button>
+          <button className={RMI} role="menuitem" data-rm="next" onClick={() => menuAct('next')}>
+            <Icon name="i-next" />
+            <span>下一首播放</span>
+          </button>
+          <button className={RMI} role="menuitem" data-rm="queue" onClick={() => menuAct('queue')}>
+            <Icon name="i-queue" />
+            <span>加入播放队列</span>
+          </button>
+          {RM_SEP_RADIO}
+          <button className={RMI} role="menuitem" data-rm="copy" onClick={() => menuAct('copy')}>
+            <Icon name="i-link" />
+            <span>复制流地址</span>
+          </button>
+          <button
+            className={`${RMI}${isFav(menuRow) ? ' on' : ''}`}
+            role="menuitem"
+            data-rm="fav"
+            onClick={() => menuAct('fav')}
+          >
+            <Icon name="i-heart" />
+            <span>{isFav(menuRow) ? '取消收藏' : '收藏'}</span>
+          </button>
+          {onDelete ? (
+            <>
+              {RM_SEP_RADIO}
+              <button
+                className={`${RMI} danger`}
+                role="menuitem"
+                data-rm="del"
+                onClick={() => menuAct('del')}
+              >
+                <Icon name="i-trash" />
+                <span>删除电台</span>
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </>
   )
 }

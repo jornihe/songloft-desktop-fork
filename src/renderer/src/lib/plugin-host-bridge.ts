@@ -95,6 +95,51 @@ export function pluginPlayerState(player: PluginPlayerSnapshot) {
   }
 }
 
+/**
+ * 宿主 → 扩展的「**音频焦点**」事件：告诉扩展本机的声音此刻归谁。
+ *
+ * ★ 为什么要有它：扩展页与音乐面是两个同时活着的渲染面（切回音乐面时扩展面只是
+ *   `display:none`），扩展自己放视频时不会知道音乐在响，音乐起播时也不知道扩展在放。
+ *   客户端**不做整页静音**（那会让扩展「看起来在放、其实没声」），只把归属变化如实告诉它，
+ *   由扩展决定要不要收手 —— 这是「只请求、不代劳」的显式取舍，见 state/audio-focus。
+ * ★ 载荷：`music` = 音乐接管了本机声音（扩展宜暂停）；`idle` = 音乐让出来了（扩展可恢复）。
+ * ★ 与 `playerState` 走同一条推送通道（`window.__songloftHostBridge.push`），**扩展可以
+ *   完全不理会**：不处理就等于放弃让路，客户端不会因此做任何强制手段。
+ */
+export type AudioFocusPayload = 'music' | 'idle'
+
+/** 事件名（与 `playerState` / `theme` 并列，写死在注入脚本的 push 上） */
+export const AUDIO_FOCUS_EVENT = 'audioFocus'
+
+/** 生成推送脚本。放在协议层是为了让它可单测，且推送口径只有这一处 */
+export function audioFocusScript(payload: AudioFocusPayload): string {
+  return `window.__songloftHostBridge?.push('${AUDIO_FOCUS_EVENT}', ${JSON.stringify(payload)})`
+}
+
+/**
+ * 后端 auth-bridge 写进 guest 的那个 localStorage 键（见服务端 `internal/jsplugin/routes.go`）。
+ *
+ * ★ 它同时是插件 SDK 的**唯一** token 来源：`common.js` 的 `buildHeaders()` 每次请求都
+ *   重新调 `getAuthToken()`，而 `getAuthToken()` 每次都从它读。所以 token 刷新后只要往
+ *   已挂载的页面里重写一次这个键，后续请求立刻换用新 token —— 不需要重载整页。
+ */
+export const PLUGIN_AUTH_STORAGE_KEY = 'songloft-auth'
+
+/**
+ * 把最新 token 写进 guest 的 localStorage。
+ *
+ * ★ 空 token 返回空串（调用方据此跳过注入）：未登录 / 已退出时不该把 `{accessToken:''}`
+ *   覆盖上去，那会让还在加载中的页面把「没有 token」当成定论。
+ * ★ token 走 `JSON.stringify` 整体转义，不做字符串拼接：JWT 里可能出现的引号、反斜杠
+ *   一旦漏转义，注入脚本就会变成语法错误，而失败是静默的（页面只是继续用旧 token）。
+ */
+export function authTokenScript(token: string): string {
+  if (!token) return ''
+  return `try { localStorage.setItem(${JSON.stringify(PLUGIN_AUTH_STORAGE_KEY)}, ${JSON.stringify(
+    JSON.stringify({ accessToken: token })
+  )}) } catch (error) {}`
+}
+
 function num(value: unknown, fallback = 0): number {
   const n = Number(value)
   return Number.isFinite(n) ? n : fallback

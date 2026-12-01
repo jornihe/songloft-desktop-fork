@@ -5,19 +5,77 @@ import { getSong } from '@/api/endpoints'
 import { RMI } from '@/lib/wbui'
 import { useAuth } from '@/state/useAuth'
 import { useDlna } from '@/state/dlna'
-import { getManagedSpeakers, remoteQueueRow, useRemotePlayback } from '@/state/remotePlayback'
+import {
+  getManagedSpeakers,
+  loadRemotePlaylist,
+  remoteQueueRow,
+  useRemotePlayback
+} from '@/state/remotePlayback'
 import { usePlaylists } from '@/state/usePlaylists'
 import { LibraryList } from './LibraryCore'
 import { menuKeys, ptRect, useRmenu, type RmenuState } from './rmenu'
 import { Icon } from './ui/Icon'
+import { toast } from '@/state/useToasts'
+
+type RemoteQueue = ReturnType<typeof useRemotePlayback.getState>['queue']
+const EMPTY_QUEUE: RemoteQueue = []
 
 export function RemotePlaybackPane({ active }: { active: boolean }) {
   const client = useAuth((s) => s.client)
   const devices = useDlna((s) => s.devices)
   const searching = useDlna((s) => s.discovering)
   const refreshDlna = useDlna((s) => s.loadDevices)
-  const { queue, targetKey, session, busy, selectAccount, saveQueue, choose, start, control } =
-    useRemotePlayback()
+  const {
+    queue: manualQueue,
+    recent,
+    playlists,
+    selectedList,
+    selectList,
+    removePlaylist,
+    targetKey,
+    session,
+    busy,
+    selectAccount,
+    saveQueue,
+    choose,
+    start,
+    control
+  } = useRemotePlayback()
+  const selectedPlaylist = playlists.find((playlist) => playlist.id === selectedList)
+  const showRecent = selectedList === 'recent'
+  const [playlistResult, setPlaylistResult] = useState<{
+    client: ApiClient
+    id: number
+    queue: RemoteQueue
+    failed?: boolean
+  }>()
+  const [playlistRetry, setPlaylistRetry] = useState(0)
+  const loadedPlaylist =
+    playlistResult?.id === selectedPlaylist?.id && playlistResult?.client === client
+      ? playlistResult
+      : undefined
+  const queue = selectedPlaylist
+    ? (loadedPlaylist?.queue ?? EMPTY_QUEUE)
+    : showRecent
+      ? recent
+      : manualQueue
+
+  useEffect(() => {
+    if (!active || !client || !selectedPlaylist) return
+    let current = true
+    const id = selectedPlaylist.id
+    void loadRemotePlaylist(client, id).then(
+      (queue) => {
+        if (current) setPlaylistResult({ client, id, queue })
+      },
+      () => {
+        if (current) setPlaylistResult({ client, id, queue: EMPTY_QUEUE, failed: true })
+      }
+    )
+    return () => {
+      current = false
+    }
+  }, [active, client, selectedPlaylist, playlistRetry])
   const [speakers, setSpeakers] = useState<Awaited<ReturnType<typeof getManagedSpeakers>>>([])
   const [speakerRefresh, setSpeakerRefresh] = useState(0)
   const targets = useMemo(
@@ -40,16 +98,14 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
   const menuItem = active ? queue.find((item) => item.key === menu?.id) : undefined
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   const [legacy, setLegacy] = useState<{ client: ApiClient; songs: Map<number, Song> }>()
-  const [speakerTrack, setSpeakerTrack] = useState<{
-    session: typeof session
-    key: string | null
-  }>()
   const songs = legacy?.client === client ? legacy?.songs : undefined
-  const rows = queue.map((item) =>
-    remoteQueueRow(item, item.netease ? undefined : songs?.get(item.id))
+  const rows = useMemo(
+    () => queue.map((item) => remoteQueueRow(item, item.netease ? undefined : songs?.get(item.id))),
+    [queue, songs]
   )
+  const queueByKey = useMemo(() => new Map(queue.map((item) => [item.key, item])), [queue])
   const favoriteId = (key: string): number | undefined => {
-    const item = queue.find((entry) => entry.key === key)
+    const item = queueByKey.get(key)
     return item?.netease ? item.libraryId : item?.id
   }
   const favorites = new Set(
@@ -59,13 +115,19 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
     session &&
     ('queue' in session
       ? session.queue[session.index]?.key
-      : speakerTrack?.session === session
-        ? speakerTrack.key
-        : session.initialKey)
+      : session.playingKey === undefined
+        ? session.initialKey
+        : session.playingKey)
+
+  const switchList = (list: typeof selectedList) => {
+    setMenu(null)
+    setSelected(null)
+    selectList(list)
+  }
 
   const playAt = (key: string): void => {
     const index = queue.findIndex((item) => item.key === key)
-    if (target && !busy && index >= 0) void start(target, index)
+    if (target && !busy && index >= 0) void start(target, index, queue, selectedPlaylist?.id)
   }
   const openMenu = (id: string, event: MouseEvent<HTMLElement>): void => {
     if (event.type === 'contextmenu') {
@@ -80,7 +142,7 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
     void usePlaylists.getState().loadFavorites()
     let mounted = true
     const ids = [
-      ...new Set(queue.filter((item) => !item.row && !item.netease).map((item) => item.id))
+      ...new Set(manualQueue.filter((item) => !item.row && !item.netease).map((item) => item.id))
     ]
     void (async () => {
       const metadata = new Map<number, Song>()
@@ -96,43 +158,7 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
     return () => {
       mounted = false
     }
-  }, [active, client, queue])
-
-  useEffect(() => {
-    if (!active || !session || !('client' in session)) return
-    let mounted = true
-    let pending = false
-    const refresh = async (): Promise<void> => {
-      if (pending) return
-      pending = true
-      try {
-        const result = await session.client.request<{
-          success: boolean
-          data?: { playlist_id: number; current_song?: { id: number }; state?: string }
-        }>('/jsplugin/miot/player/status', {
-          query: { account_id: session.target.account_id, device_id: session.target.device_id },
-          timeoutMs: 4_000
-        })
-        if (!mounted || !result.success || !result.data) return
-        const data = result.data
-        const key =
-          data.playlist_id === session.playlistId && data.state !== 'stopped'
-            ? (session.songKeys.get(data.current_song?.id ?? 0) ?? null)
-            : null
-        setSpeakerTrack({ session, key })
-      } catch {
-        // 状态不可用时保留最近一次设备反馈。
-      } finally {
-        pending = false
-      }
-    }
-    void refresh()
-    const timer = window.setInterval(() => void refresh(), 4_000)
-    return () => {
-      mounted = false
-      window.clearInterval(timer)
-    }
-  }, [active, session])
+  }, [active, client, manualQueue])
 
   useEffect(() => {
     selectAccount()
@@ -203,15 +229,21 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
           {searching ? '正在搜索…' : '重新搜索'}
         </button>
         <button
-          className="ext-btn ext-btn-primary"
+          className="btn-solid"
           type="button"
           disabled={busy || !target || !queue.length}
           onClick={() => {
-            if (target) void start(target, 0)
+            if (target) void start(target, 0, queue, selectedPlaylist?.id)
           }}
         >
           <Icon name="i-play" />
-          {busy ? '正在处理…' : '播放队列'}
+          {busy
+            ? '正在处理…'
+            : selectedPlaylist
+              ? '播放歌单'
+              : showRecent
+                ? '播放列表'
+                : '播放队列'}
         </button>
       </div>
       {session ? (
@@ -256,7 +288,79 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
           </button>
         </div>
       ) : null}
-      {queue.length ? (
+      <div className="flex flex-wrap items-center gap-2" aria-label="远程播放列表" role="group">
+        <button
+          type="button"
+          className={selectedList === null ? 'btn-solid' : 'btn-soft'}
+          aria-pressed={selectedList === null}
+          onClick={() => switchList(null)}
+        >
+          临时队列
+        </button>
+        <button
+          type="button"
+          className={showRecent ? 'btn-solid' : 'btn-soft'}
+          aria-pressed={showRecent}
+          onClick={() => switchList('recent')}
+        >
+          最近播放
+        </button>
+      </div>
+      {playlists.length ? (
+        <section className="flex flex-col gap-2" aria-label="已推送歌单">
+          <h2 className="text-ui font-semibold text-ink">已推送歌单</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {playlists.map((playlist) => (
+              <button
+                key={playlist.id}
+                type="button"
+                className={selectedList === playlist.id ? 'btn-solid' : 'btn-soft'}
+                aria-pressed={selectedList === playlist.id}
+                onClick={() => switchList(playlist.id)}
+              >
+                <Icon name="i-list-music" />
+                {playlist.name}
+                <span className="opacity-70">{playlist.songCount} 首</span>
+              </button>
+            ))}
+            {selectedPlaylist ? (
+              <button
+                type="button"
+                className="btn-soft"
+                onClick={() => {
+                  try {
+                    setMenu(null)
+                    removePlaylist(selectedPlaylist.id)
+                  } catch {
+                    toast('无法移除推送的歌单，请重试', 'error')
+                  }
+                }}
+              >
+                移除推送
+              </button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+      {selectedPlaylist && !loadedPlaylist ? (
+        <p className="text-ui text-ink-3" role="status">
+          正在加载歌单…
+        </p>
+      ) : loadedPlaylist?.failed ? (
+        <div className="flex items-center gap-2 text-ui" role="alert">
+          歌单加载失败
+          <button
+            type="button"
+            className="btn-soft"
+            onClick={() => {
+              setPlaylistResult(undefined)
+              setPlaylistRetry((attempt) => attempt + 1)
+            }}
+          >
+            重试
+          </button>
+        </div>
+      ) : queue.length ? (
         <div className="remote-queue-table" role="region" aria-label="远程播放队列" tabIndex={0}>
           <LibraryList
             flow
@@ -265,6 +369,7 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
             current={current ?? null}
             selected={current ?? selected}
             withSrc
+            withTime={showRecent}
             withAct
             locLabel="服务器"
             favs={favorites}
@@ -283,7 +388,13 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
           />
         </div>
       ) : (
-        <p className="text-ui text-ink-3">从搜索结果或底部播放栏加入歌曲。</p>
+        <p className="text-ui text-ink-3">
+          {selectedPlaylist
+            ? '这张歌单没有歌曲。'
+            : showRecent
+              ? '暂时还没有远程播放记录。'
+              : '从搜索结果或底部播放栏加入歌曲。'}
+        </p>
       )}
       {menu && menuItem ? (
         <div
@@ -308,19 +419,21 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
             <Icon name="i-play" />
             从这首播放
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={RMI}
-            disabled={busy}
-            onClick={() => {
-              setMenu(null)
-              saveQueue(queue.filter((entry) => entry.key !== menu.id))
-            }}
-          >
-            <Icon name="i-close" />
-            从远程队列移除
-          </button>
+          {selectedList === null ? (
+            <button
+              type="button"
+              role="menuitem"
+              className={RMI}
+              disabled={busy}
+              onClick={() => {
+                setMenu(null)
+                saveQueue(manualQueue.filter((entry) => entry.key !== menu.id))
+              }}
+            >
+              <Icon name="i-close" />
+              从远程队列移除
+            </button>
+          ) : null}
         </div>
       ) : null}
     </section>

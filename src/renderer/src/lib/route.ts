@@ -16,7 +16,16 @@ import type { NativeRoute } from '@/state/useUi'
 
 /** 原生面的页面槽（DOM 里一个 `.page-keep` 一份） */
 export type SlotName =
-  'home' | 'library' | 'remote' | 'favorites' | 'recent' | 'search' | 'playlists' | 'settings'
+  | 'remote'
+  | 'home'
+  | 'library'
+  | 'favorites'
+  | 'recent'
+  | 'search'
+  | 'playlists'
+  | 'artist'
+  | 'album'
+  | 'settings'
 
 /** 槽的固定顺序（只为让 DOM 次序稳定，与可见性无关） */
 export const SLOT_ORDER: readonly SlotName[] = [
@@ -27,6 +36,8 @@ export const SLOT_ORDER: readonly SlotName[] = [
   'recent',
   'search',
   'playlists',
+  'artist',
+  'album',
   'settings'
 ] as const
 
@@ -51,12 +62,16 @@ export function slotOf(route: NativeRoute): SlotName {
     case 'playlists':
     case 'playlist':
       return 'playlists'
+    case 'artist':
+      return 'artist'
+    case 'album':
+      return 'album'
     case 'settings':
       return 'settings'
   }
 }
 
-/** 当前路由该点亮侧栏的哪一颗钮（侧栏只有五颗 + 设置 / 搜索两个非侧栏页） */
+/** 当前路由该点亮侧栏的哪一颗钮（侧栏只有五颗 + 设置 / 搜索两个非侧栏页；实体页归曲库） */
 export function navIdOf(route: NativeRoute): PaneId {
   switch (route.name) {
     case 'home':
@@ -78,6 +93,10 @@ export function navIdOf(route: NativeRoute): PaneId {
     case 'playlists':
     case 'playlist':
       return 'playlists'
+    case 'artist':
+    case 'album':
+      /* 实体页是从曲库/收藏/歌单点进来的「一层」，侧栏仍停在曲库 —— 没有独立的入口钮 */
+      return 'library'
     case 'settings':
       return 'settings'
   }
@@ -129,6 +148,8 @@ export function restorableOf(route: NativeRoute): RestorablePane | null {
     case 'playlists':
     case 'playlist':
       return 'playlists'
+    case 'artist':
+    case 'album':
     case 'settings':
     case 'remote':
     case 'search':
@@ -155,7 +176,7 @@ export function routeOfRestorable(pane: RestorablePane, authed: boolean): Native
 /**
  * 免登录时这些页面读不了任何数据（`requireClient()` 同步抛），必须让开。
  *
- * `recent`、`favorites` 和 `settings` 也支持本机数据。
+ * 最近播放、收藏、设置、艺术家和专辑也可以读取本机数据。
  */
 const GUEST_BLOCKED: ReadonlySet<NativeRoute['name']> = new Set([
   'home',

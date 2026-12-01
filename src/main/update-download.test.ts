@@ -23,9 +23,7 @@ describe('safeName：发布里的资产名 → 本地文件名', () => {
   it('只取最后一段（路径不能把文件带出更新目录）', () => {
     expect(safeName('../../.bashrc')).toBe('.bashrc')
     expect(safeName('/etc/cron.d/evil.deb')).toBe('evil.deb')
-    // Windows 风格的分隔符：POSIX 上 `basename` 不认 `\`，那几段会走下面的「非法字符」规则。
-    // 无论哪条路，结果里都不能再有反斜杠（否则拼出来的路径在 Windows 上会多出一层目录）。
-    expect(safeName('C:\\Windows\\Temp\\x.exe')).not.toContain('\\')
+    expect(safeName('C:\\Windows\\Temp\\x.exe')).toBe('x.exe')
   })
 
   it('文件名里非法的字符换成下划线', () => {
