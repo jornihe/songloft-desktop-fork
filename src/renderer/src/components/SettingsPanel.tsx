@@ -147,6 +147,21 @@ function ServiceTag() {
   return <i className="sr-tag">服务端</i>
 }
 
+function sectionInset(sc: HTMLElement): number {
+  return (Number.parseFloat(getComputedStyle(sc).scrollPaddingTop) || 0) * sc.currentCSSZoom
+}
+
+function alignSettingsAnchor(sc: HTMLElement, id: string): void {
+  const target = document.getElementById(id)
+  if (!target) return
+  const offset =
+    target.getBoundingClientRect().top - sc.getBoundingClientRect().top - sectionInset(sc)
+  // 矩形用视口像素，scrollTop 用布局像素。
+  if (Math.abs(offset) > 0.75) {
+    sc.scrollTo({ top: sc.scrollTop + offset / sc.currentCSSZoom, behavior: 'instant' })
+  }
+}
+
 function SecTitle({ label }: { label: string }) {
   return <h4>{label}</h4>
 }
@@ -1314,6 +1329,10 @@ export function SettingsPane({
   const [dupMenu, setDupMenu] = useState<{ x: number; y: number } | null>(null)
   const dupCaretRef = useRef<HTMLButtonElement | null>(null)
   const mainRef = useRef<HTMLDivElement | null>(null)
+  const anchorRef = useRef<string | null>(null)
+  const clearAnchor = () => {
+    anchorRef.current = null
+  }
 
   // 配置从磁盘载入或被别的窗口改过之后，同步草稿基线（用户正在编辑的输入不受影响）
   useEffect(() => {
@@ -1965,17 +1984,11 @@ export function SettingsPane({
 
   const activeNav = NAV.find((n) => n.id === active)
 
-  const sectionInset = (sc: HTMLElement) =>
-    (Number.parseFloat(getComputedStyle(sc).scrollPaddingTop) || 0) * sc.currentCSSZoom
-
   const go = (id: string) => {
     const sc = mainRef.current
-    const el = document.getElementById(id)
-    if (!sc || !el) return
-    const offset =
-      el.getBoundingClientRect().top - sc.getBoundingClientRect().top - sectionInset(sc)
-    // 矩形用视口像素，scrollTop 用布局像素。设置页支持独立界面缩放。
-    sc.scrollTo({ top: sc.scrollTop + offset / sc.currentCSSZoom, behavior: 'instant' })
+    if (!sc) return
+    anchorRef.current = id
+    alignSettingsAnchor(sc, id)
     spy()
   }
 
@@ -2012,10 +2025,13 @@ export function SettingsPane({
     const updateViewport = () => {
       if (!sc.clientHeight) return
       sc.style.setProperty('--settings-viewport-height', `${sc.clientHeight}px`)
+      // 异步加载或界面缩放会改变锚点位置，直到用户在右栏主动操作为止。
+      if (anchorRef.current) alignSettingsAnchor(sc, anchorRef.current)
       handler()
     }
     const observer = new ResizeObserver(updateViewport)
     observer.observe(sc)
+    sc.querySelectorAll('.set-pane, .set-sec').forEach((section) => observer.observe(section))
     sc.addEventListener('scroll', handler, { passive: true })
     updateViewport()
     return () => {
@@ -2102,6 +2118,9 @@ export function SettingsPane({
 
         <div
           ref={mainRef}
+          onWheel={clearAnchor}
+          onPointerDown={clearAnchor}
+          onKeyDown={clearAnchor}
           className="set-main lib-outer border-line border-l [&_h4]:text-ink [&_h4]:text-title [&_h4]:font-bold [&_h4]:tracking-[.2px] min-w-0 flex-1 overflow-x-hidden overflow-y-auto pl-4 pr-1.5 pb-0.5"
         >
           <div className="set-xscroll">
@@ -3525,7 +3544,7 @@ export function SettingsPane({
                         setExInput('')
                         setActive('sec-general')
                         setActiveSub('')
-                        mainRef.current?.scrollTo({ top: 0 })
+                        go('sec-general')
                         void onReset()
                           .then(() => notify('已恢复默认设置 · 主题回到暮紫'))
                           .catch((error: unknown) => notify('恢复默认失败：' + errText(error)))
