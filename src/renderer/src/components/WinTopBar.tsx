@@ -3,6 +3,7 @@ import type { FormEvent, KeyboardEvent } from 'react'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { useSearch } from '@/state/useSearch'
+import { ExtensionsToolbar } from './ExtensionsToolbar'
 
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-150 h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
@@ -40,14 +41,14 @@ export function WinTopBar({
   authed,
   onSettings,
   onGotoMini,
-  onGotoExtended,
+  onOpenExtension,
   onSearch
 }: {
   /** 未连接服务器时是纯本地播放器：模式切换与搜索都收掉（仍可从侧栏「连接服务器」登录） */
   authed: boolean
   onSettings: () => void
   onGotoMini: () => void
-  onGotoExtended: () => void
+  onOpenExtension: (id: string) => void
   onSearch: () => void
 }) {
   const draft = useSearch((s) => s.draft)
@@ -102,12 +103,6 @@ export function WinTopBar({
         <div className="win-logo items-center flex text-body font-semibold gap-2 whitespace-nowrap">
           SONGLOFT
         </div>
-        {authed ? (
-          <div className="segment [&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl">
-            <button className="active">音乐</button>
-            <button onClick={onGotoExtended}>扩展 →</button>
-          </div>
-        ) : null}
       </div>
 
       {/* 空白带用**空叶子 div** 承担：拖拽判定只认命中元素自身的矩形，
@@ -172,6 +167,7 @@ export function WinTopBar({
       <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
 
       <div className="items-center flex flex-none gap-3.5">
+        {authed ? <ExtensionsToolbar onOpen={onOpenExtension} /> : null}
         <Tooltip content="设置">
           <button className={ICON_BTN} onClick={onSettings}>
             <Icon name="i-gear" />

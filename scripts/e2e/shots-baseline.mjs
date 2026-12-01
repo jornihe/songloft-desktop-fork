@@ -215,10 +215,10 @@ const STEPS = [
   ['13-settings-general', 'window.__s.clickIcon("i-gear")', 1600],
   ['14-settings-playback', 'window.__s.clickText(".set-nav button.n", "播放")', 1400],
   ['15-settings-about', 'window.__s.clickText(".set-nav button.n", "关于")', 1400],
-  ['16-extensions-manage', 'window.__s.clickText(".segment button", "扩展")', 2000],
+  ['16-extensions-manage', 'window.__s.clickText(".set-nav button.n", "扩展")', 2000],
   /* 商店不是侧栏项：它是管理页页头右上角那颗「扩展商店」（唯一入口） */
   ['17-extensions-store', 'window.__s.clickText("button", "扩展商店")', 2000],
-  ['18-back-music', 'window.__s.clickText(".segment button", "音乐")', 1400],
+  ['18-extensions-menu', 'window.__s.click(\'[aria-label="打开扩展菜单"]\')', 1400],
   /* 切回音乐面只是换面，内容仍停在设置页 —— 再点一次侧栏首页才是真正的「回去」 */
   ['19-back-home', 'window.__s.click(\'.nav-item[data-pane="home"]\')', 1600],
   /* 迷你形态会改窗口几何，放最后：之后的截图都是 320 宽 */

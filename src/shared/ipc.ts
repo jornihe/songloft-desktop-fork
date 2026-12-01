@@ -890,6 +890,7 @@ export interface AppSettings {
    * 不必再分「默认值」与「临时值」两份（那两份迟早对不上）。
    */
   extensionSidebarState: ExtensionSidebarState
+  pinnedExtensions: string[]
   /**
    * 各内容页记住的视图类型：`页键 → 档位`。
    *
@@ -1032,6 +1033,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updateMode: 'check',
   sidebarCollapsed: false,
   extensionSidebarState: 'expanded',
+  pinnedExtensions: [],
   // 各页视图默认都空：缺失即回 PANE_VIEW_DEFAULT（list），不预填假记忆
   viewModes: {},
   lastQueue: [],

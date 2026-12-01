@@ -75,19 +75,31 @@ export default {
       }
     },
     {
+      id: 'extensions-menu',
+      title: '打开顶栏扩展菜单',
+      run: "window.__t.clickLabel('打开扩展菜单')",
+      probe: "window.__t.vis('[aria-label=扩展菜单]').length",
+      expect: { probe: exactly(1) }
+    },
+    {
       id: 'extensions-enter',
       title: '切到扩展面',
-      run: "window.__t.click('.segment button', '扩展')",
+      run: "window.__t.clickLabel('打开扩展：歌词补全')",
       expect: {
-        surface: exactly('extensions'),
-        extSidebar: exactly(1),
-        extRows: atLeast(1)
+        surface: exactly('extensions')
       }
+    },
+    {
+      id: 'return-menu',
+      title: '打开扩展面的顶栏菜单',
+      run: "window.__t.clickLabel('打开扩展菜单')",
+      probe: "window.__t.vis('[aria-label=扩展菜单]').length",
+      expect: { probe: exactly(1) }
     },
     {
       id: 'extensions-back',
       title: '切回原生面（保留上次页面）',
-      run: "window.__t.click('.segment button', '音乐')",
+      run: "window.__t.clickIn('[aria-label=扩展菜单]', 'button', '返回音乐')",
       expect: {
         surface: exactly('native'),
         setTitle: exactly('设置')

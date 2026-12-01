@@ -9,7 +9,6 @@ import { getGithubProxy, getHttpProxy, getRandomSongs } from './api/endpoints'
 import { BigScreen } from './components/BigScreen'
 import { DlnaDialog } from './components/DlnaDialog'
 import { ExtendedMode } from './components/ExtendedMode'
-import type { ExtView } from './components/ExtensionsPane'
 import { HomePane } from './components/HomePane'
 import { LoginPage } from './components/LoginPage'
 import { MiniForm } from './components/MiniForm'
@@ -616,8 +615,14 @@ export function App() {
     }
   }, [])
 
-  // 扩展页视图记忆：切走再回来仍落在上次打开的视图
-  const [extensionView, setExtensionView] = useState<ExtView>('manage')
+  const [extensionId, setExtensionId] = useState<string | null>(null)
+  const openExtension = useCallback(
+    (id: string) => {
+      setExtensionId(id)
+      showSurface('extensions')
+    },
+    [showSurface]
+  )
   // 设置页不进侧边栏：齿轮是开关 —— 已在设置页就退回来处，否则压一条历史再进去
   const openSettings = () => {
     if (route.name === 'settings') {
@@ -819,7 +824,7 @@ export function App() {
                   authed={authed}
                   onSettings={openSettings}
                   onGotoMini={() => setWindowForm('mini')}
-                  onGotoExtended={() => showSurface('extensions')}
+                  onOpenExtension={openExtension}
                   onSearch={openSearch}
                 />
                 {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
@@ -910,7 +915,12 @@ export function App() {
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'settings' ? 'true' : undefined}
                     >
-                      <SettingsPane settings={settings} update={update} onReset={resetSettings} />
+                      <SettingsPane
+                        settings={settings}
+                        update={update}
+                        onReset={resetSettings}
+                        onOpenExtension={openExtension}
+                      />
                     </div>
                   ) : null}
                 </div>
@@ -945,8 +955,8 @@ export function App() {
                 <ExtendedMode
                   active={surface === 'extensions'}
                   onGotoNormal={() => showSurface('native')}
-                  view={extensionView}
-                  onView={setExtensionView}
+                  selectedId={extensionId}
+                  onOpenExtension={openExtension}
                 />
               </div>
             </div>

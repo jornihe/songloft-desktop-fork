@@ -1,55 +1,206 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { isDisplayable, type JSPlugin } from '@shared/plugin'
+import { useAuth } from '@/state/useAuth'
+import { useOrderedPlugins, usePlugins } from '@/state/usePlugins'
+import { toast } from '@/state/useToasts'
+import type { InstalledExt } from '@/lib/extensions'
+import { pluginToInstalledExt } from '@/lib/plugin-view'
+import { togglePlugin } from '@/lib/plugin-actions'
+import {
+  checkPluginUpdate,
+  cleanupPluginStorage,
+  updateAllPlugins,
+  updatePlugin,
+  uploadPlugin
+} from '@/api/plugins'
 import { ExtensionsManage } from './ExtensionsManage'
 import { ExtensionsStore } from './ExtensionsStore'
-import type { InstalledExt } from '@/lib/extensions'
-/** 扩展页的两个视图：管理是本页，商店是它下面的一层（从管理页右上角进入，原路返回） */
-export type ExtView = 'manage' | 'store'
 
-export interface ExtensionsPaneProps {
-  view: ExtView
-  onView: (v: ExtView) => void
-  exts: InstalledExt[]
-  loading: boolean
-  error: string | null
-  onToggle: (id: string, enabled: boolean) => void
-  onToggleNav: (id: string) => void
-  onTogglePin: (id: string) => void
-  onMove: (from: number, to: number) => void
-  onCheckUpdate: (id: string) => void
-  onUpdate: (id: string) => void
-  onUpdateAll: () => void
-  onUninstall: (id: string) => void
-  onUpload: (file: File) => void
-  onRefresh: () => void
-  onCleanup: () => void
-}
+export function ExtensionsPane({
+  active,
+  onOpenExtension,
+  onShowSection
+}: {
+  active: boolean
+  onOpenExtension: (id: string) => void
+  onShowSection: () => void
+}) {
+  const [view, setView] = useState<'manage' | 'store'>('manage')
+  const show = (next: 'manage' | 'store') => {
+    setView(next)
+    onShowSection()
+  }
 
-/**
- * 扩展页外壳：视图状态由调用方持有（跨屏切换后仍显示上次打开的视图；没打开过
- * 则落在管理页）。商店不进侧边栏：它是管理页下面的一层，唯一入口在
- * 管理页页头右上角，唯一退路是商店页头左上角的「扩展管理」。
- * 嵌入在扩展模式内容区域渲染（铺满标题栏以下），不是普通内容 pane。
- * 本层是最外滚动容器（管理/商店共用）：-mr-4 吃掉父级的 pr-4 让滚动条
- * 贴住窗体右缘，pr-4 把内容右边界补回原位；滚动条样式见 theme.css .ext-scroll。
- */
-export function ExtensionsPane({ view, onView, ...manage }: ExtensionsPaneProps) {
-  // 最外层滚动：管理/商店两页共用这一层滚（页头与工具栏随内容滚走）；
-  // 切视图回到顶部，别把商店的滚动位置带进管理页
-  const scrollRef = useRef<HTMLDivElement>(null)
+  // ── 已装扩展：唯一事实源是 usePlugins（/jsplugins + plugin-order + keep-alive）。
+  // 管理卡片与打开入口共用插件状态。
+  const plugins = useOrderedPlugins()
+  const keepAlive = usePlugins((s) => s.keepAlive)
+  const storeLoading = usePlugins((s) => s.loading)
+  const storeError = usePlugins((s) => s.error)
+  const [updates, setUpdates] = useState<Record<number, string>>({})
+  const client = useAuth((s) => s.client)
+  const authStatus = useAuth((s) => s.status)
+  const loading = storeLoading || (authStatus === 'booting' && active)
+  const error = authStatus === 'unauthenticated' && !client ? '尚未连接服务器' : storeError
+
+  const load = useCallback(async () => {
+    if (!useAuth.getState().client) return
+    try {
+      await usePlugins.getState().load()
+    } catch {
+      // store 已保存 error，界面据此渲染重试入口
+    }
+  }, [])
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: 0 })
-  }, [view])
+    if (active && client) void load()
+  }, [active, client, load])
+
+  const toExt = useCallback(
+    (p: JSPlugin): InstalledExt =>
+      pluginToInstalledExt(p, {
+        pinned: keepAlive.includes(p.entryPath),
+        update: updates[p.id]
+      }),
+    [keepAlive, updates]
+  )
+  const exts = useMemo(() => plugins.map(toExt), [plugins, toExt])
+  const pluginById = (id: string) => plugins.find((plugin) => String(plugin.id) === id) ?? null
+  const canOpen = useMemo(
+    () => new Set(plugins.filter(isDisplayable).map((plugin) => String(plugin.id))),
+    [plugins]
+  )
+  const onToggle = (id: string, enabled: boolean) => {
+    const p = pluginById(id)
+    if (p) togglePlugin(p, enabled)
+  }
+  const onTogglePin = (id: string) => {
+    const p = pluginById(id)
+    if (!p) return
+    void usePlugins
+      .getState()
+      .setKeepAlive(p.entryPath, !keepAlive.includes(p.entryPath))
+      .catch((e: unknown) =>
+        toast('常驻设置失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onMove = (from: number, to: number) => {
+    const next = plugins.map((p) => p.entryPath)
+    const [moved] = next.splice(from, 1)
+    if (!moved) return
+    next.splice(to, 0, moved)
+    void usePlugins
+      .getState()
+      .setOrder(next)
+      .catch((e: unknown) =>
+        toast('排序保存失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onCheckUpdate = (id: string) => {
+    const p = pluginById(id)
+    const api = useAuth.getState().client
+    if (!p || !api) return
+    void checkPluginUpdate(api, p.id)
+      .then((res) => {
+        if (res.hasUpdate) {
+          setUpdates((prev) => ({ ...prev, [p.id]: res.remoteVersion }))
+          toast(`「${p.name}」有新版 v${res.remoteVersion}`)
+        } else {
+          toast(`「${p.name}」已是最新版`)
+        }
+      })
+      .catch((e: unknown) =>
+        toast('检查更新失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onUpdate = (id: string) => {
+    const p = pluginById(id)
+    const api = useAuth.getState().client
+    if (!p || !api) return
+    void updatePlugin(api, p.id)
+      .then((updated) => {
+        usePlugins.getState().applyUpdated(updated)
+        setUpdates((prev) => {
+          const next = { ...prev }
+          delete next[p.id]
+          return next
+        })
+        toast(`「${p.name}」已更新至 v${updated.version}`, 'success')
+      })
+      .catch((e: unknown) => toast('更新失败', 'error', e instanceof Error ? e.message : undefined))
+  }
+  const onUpdateAll = () => {
+    const api = useAuth.getState().client
+    if (!api) return
+    void updateAllPlugins(api)
+      .then((res) => {
+        toast(`已更新 ${res.updated} 个扩展，跳过 ${res.skipped} 个`, 'success')
+        setUpdates({})
+        return load()
+      })
+      .catch((e: unknown) =>
+        toast('批量更新失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onUninstall = (id: string) => {
+    const p = pluginById(id)
+    if (!p) return
+    // 确认已在 ExtensionsManage 里问过，这里直接执行（plugin-actions.uninstallPlugin
+    // 自带一次确认，不能再用，否则用户被问两遍）
+    void usePlugins
+      .getState()
+      .remove(p.id)
+      .then(
+        () => toast(`已卸载「${p.name}」`, 'success'),
+        (e: unknown) => toast('卸载失败', 'error', e instanceof Error ? e.message : undefined)
+      )
+  }
+  const onUpload = (file: File) => {
+    const api = useAuth.getState().client
+    if (!api) return
+    void uploadPlugin(api, file)
+      .then((res) => {
+        if (res.success > 0) toast(`已安装 ${res.success} 个扩展包`, 'success')
+        if (res.failed > 0)
+          toast(
+            `${res.failed} 个扩展包安装失败`,
+            'error',
+            res.results.find((r) => !r.success)?.error
+          )
+        return load()
+      })
+      .catch((e: unknown) => toast('上传失败', 'error', e instanceof Error ? e.message : undefined))
+  }
+  const onCleanup = () => {
+    const api = useAuth.getState().client
+    if (!api) return
+    void cleanupPluginStorage(api)
+      .then((res) => toast(res.message || `已清理 ${res.cleaned} 个残留`, 'success'))
+      .catch((e: unknown) => toast('清理失败', 'error', e instanceof Error ? e.message : undefined))
+  }
 
   return (
-    <div
-      ref={scrollRef}
-      className="ext-scroll -mr-4 flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pr-4 relative"
-      data-pane="extensions"
-    >
+    <div className="flex min-w-0 flex-col" data-pane="extensions">
       {view === 'store' ? (
-        <ExtensionsStore onBack={() => onView('manage')} />
+        <ExtensionsStore onBack={() => show('manage')} />
       ) : (
-        <ExtensionsManage {...manage} onOpenStore={() => onView('store')} />
+        <ExtensionsManage
+          exts={exts}
+          loading={loading}
+          error={error}
+          onToggle={onToggle}
+          canOpen={canOpen}
+          onOpenExtension={onOpenExtension}
+          onTogglePin={onTogglePin}
+          onMove={onMove}
+          onCheckUpdate={onCheckUpdate}
+          onUpdate={onUpdate}
+          onUpdateAll={onUpdateAll}
+          onUninstall={onUninstall}
+          onUpload={onUpload}
+          onRefresh={() => void load()}
+          onCleanup={onCleanup}
+          onOpenStore={() => show('store')}
+        />
       )}
     </div>
   )

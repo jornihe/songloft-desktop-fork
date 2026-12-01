@@ -50,6 +50,7 @@ import { Select, type SelectOption } from './ui/Select'
 import { Slider } from './ui/Slider'
 import { StatRow } from './ui/StatRow'
 import { Tooltip } from './ui/Tooltip'
+import { ExtensionsPane } from './ExtensionsPane'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import type { AppInfo, LocalCacheStats } from '@shared/ipc'
 import { isNewerVersion } from '@shared/version'
@@ -80,7 +81,7 @@ const MODE_OPTS = [
   { id: 'dark', label: '暗黑' }
 ] as const
 
-// 与标题栏「音乐/扩展」形态切换 segment 同款（WinTopBar/ExtendedMode 的 .segment 类串）
+// 外观模式的分段按钮。
 const MODE_SEG =
   '[&_button.active]:bg-surface [&_button.active]:text-accent [&_button.active]:font-semibold [&_button.active]:shadow-[0_1px_3px_rgba(0,0,0,.08)] [&_button:not(.active):hover]:text-accent [&_button]:text-ink-3 [&_button]:text-ui [&_button]:px-2.5 [&_button]:py-[3px] [&_button]:rounded-ctl [&_button]:whitespace-nowrap [&_button]:cursor-pointer items-center bg-surface-2 border-line border-solid border flex gap-0.5 p-0.5 rounded-ctl'
 
@@ -124,6 +125,7 @@ const ALL_NAV = [
       { id: 'net-security', label: '安全' }
     ]
   },
+  { id: 'sec-extensions', label: '扩展', icon: 'i-puzzle' },
   { id: 'sec-keys', label: '快捷键', icon: 'i-keyboard' },
   {
     id: 'sec-about',
@@ -1210,12 +1212,14 @@ function UpgradeModal({ onClose }: { onClose: () => void }) {
 export function SettingsPane({
   settings,
   update,
-  onReset
+  onReset,
+  onOpenExtension
 }: {
   settings: Settings
   /** 立即校验 → 乐观生效 → 落盘；失败抛错，由这里回滚并提示 */
   update: (patch: Partial<Settings>) => Promise<void>
   onReset: () => Promise<void>
+  onOpenExtension: (id: string) => void
 }) {
   // 账号区直接读会话真状态（原版读的是 useAuth 同一份）：身份卡显示登录账号与服务器，
   // 动作是「切换账号」（openLogin，进登录页）与「退出登录」（吊销 + 清凭据 + 回登录页）
@@ -1232,15 +1236,16 @@ export function SettingsPane({
    */
   const NAV = loggedIn
     ? ALL_NAV
-    : ALL_NAV.filter((n) => n.id !== 'sec-library' && n.id !== 'sec-play').map((n) =>
-        'sub' in n
-          ? {
-              ...n,
-              sub: n.sub.filter(
-                (s) => s.id !== 'cache-server' && s.id !== 'net-proxy' && s.id !== 'about-log'
-              )
-            }
-          : n
+    : ALL_NAV.filter((n) => !['sec-library', 'sec-play', 'sec-extensions'].includes(n.id)).map(
+        (n) =>
+          'sub' in n
+            ? {
+                ...n,
+                sub: n.sub.filter(
+                  (s) => s.id !== 'cache-server' && s.id !== 'net-proxy' && s.id !== 'about-log'
+                )
+              }
+            : n
       )
   // 外观分区：封面取色的当前值在 useSettings store（player-core 播放时从封面推导）
   const coverAccent = useSettings((s) => s.coverAccent)
@@ -2007,7 +2012,7 @@ export function SettingsPane({
     if (sc && el) {
       sc.scrollTo({
         top: sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top,
-        behavior: 'smooth'
+        behavior: id === 'sec-extensions' ? 'instant' : 'smooth'
       })
     }
   }
@@ -3420,6 +3425,17 @@ export function SettingsPane({
                 </Row>
               </div>
             </section>
+
+            {loggedIn ? (
+              <section id="sec-extensions" className="set-pane on mb-8" aria-label="扩展">
+                <SecTitle label="扩展" />
+                <ExtensionsPane
+                  active={active === 'sec-extensions'}
+                  onOpenExtension={onOpenExtension}
+                  onShowSection={() => go('sec-extensions')}
+                />
+              </section>
+            ) : null}
 
             <section id="sec-keys" className="set-pane on mb-8" aria-label="快捷键">
               <SecTitle label="快捷键" />

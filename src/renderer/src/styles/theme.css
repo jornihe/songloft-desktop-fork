@@ -1942,6 +1942,66 @@
     margin: 3px 4px;
   }
 
+  .extension-toolbar,
+  .extension-pins {
+    @apply flex shrink-0 items-center gap-1;
+  }
+  .extension-pins:empty {
+    display: none;
+  }
+  .extension-tool {
+    @apply grid h-6.5 w-6.5 shrink-0 place-items-center rounded-md text-ink-2;
+    -webkit-app-region: no-drag;
+  }
+  .extension-tool:hover,
+  .extension-tool[aria-expanded='true'] {
+    @apply bg-surface-2 text-ink;
+  }
+  .extension-tool .icon,
+  .extension-launch > .icon {
+    @apply h-4 w-4 shrink-0;
+  }
+  .extension-pin[aria-pressed='true'] {
+    @apply bg-accent-soft text-accent;
+  }
+  .extension-popover {
+    @apply absolute top-full right-0 z-40 mt-2 flex w-64 flex-col rounded-menu border border-line bg-surface p-2;
+    box-shadow: var(--shadow);
+    -webkit-app-region: no-drag;
+  }
+  .extension-popover-heading {
+    @apply px-2 py-1.5 text-ui font-semibold text-ink;
+  }
+  .extension-popover-list {
+    @apply overflow-y-auto;
+    max-height: min(20rem, 55vh);
+  }
+  .extension-popover-item {
+    @apply flex items-center gap-1 pr-1;
+  }
+  .extension-popover-item .switch {
+    flex-shrink: 0;
+  }
+  .extension-launch {
+    @apply flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-ui text-ink-2;
+  }
+  .extension-launch:hover:not(:disabled) {
+    @apply bg-surface-2 text-ink;
+  }
+  .extension-launch:disabled,
+  .extension-pin:disabled {
+    opacity: 0.5;
+  }
+  .extension-popover-actions {
+    @apply mt-1.5 flex flex-col border-t border-line pt-1.5;
+  }
+  .ext-installed-card {
+    cursor: default;
+  }
+  .ext-installed-card .switch {
+    flex-shrink: 0;
+  }
+
   /* ---- 扩展商店 ----
      卡片网格：auto-fill 最小 218px——窄窗一列、内容区宽了自动三列，
      不写死列数；卡片内部与参考稿同一结构（顶部图标+名称+动作，描述，标签，底行）。 */

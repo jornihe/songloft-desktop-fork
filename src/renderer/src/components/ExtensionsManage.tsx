@@ -1,31 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Switch } from '@headlessui/react'
+import { toggleExtensionPin, useExtensionPins } from '@/state/extension-pins'
+import type { InstalledExt } from '@/lib/extensions'
 import { Icon } from './ui/Icon'
 import { ExtIcon } from './ui/ExtIcon'
-import { permDesc, type InstalledExt } from '@/lib/extensions'
+import { Tooltip } from './ui/Tooltip'
 import { ExtDetailModal } from './ExtDetailModal'
 import { ConfirmDialog } from './ConfirmDialog'
-import { Tooltip } from './ui/Tooltip'
 
-/**
- * 扩展管理页：只列已经装上的，「还能装的」在扩展商店里（页头右上角唯一入口）。
- * 布局按当前 UI 的紧凑口径重排（不是照抄参考稿的三行卡）：
- * 一行 = 图标 + 名称/徽标 + 描述次行 + 「来源 · 作者 · 主页」第三行 + 右端「显示在导航栏」开关与 ⋯ 菜单，
- * 三行文本把元信息和描述分开：描述过长省略号截断，不会把主页链接挤没。
- * 行内「权限 N」徽标：悬停 tooltip 速览清单，点开详情弹窗（完整权限 + meta）。
- * ⋯ 菜单收偏好与低频动作：启用/禁用（文案即动作：启用的显示「禁用」，禁用的显示「启用」）、
- * 常驻运行、详情、检查更新、卸载殿后。菜单两种打开方式：点 ⋯ 按钮（锚定行内）或
- * 行上右键（fixed 在鼠标坐标，防出屏）。
- * 禁用态整行置灰 + 「已禁用」徽标，状态由 store 乐观更新驱动，翻转即同步样式。
- * 已装列表（exts）受控于外层：标题栏扩展 tab 与这里共用一份数据，「显示在导航栏」开关
- * 改的就是它——本组件只做展示与交互，不持有数据。
- */
 export function ExtensionsManage({
   exts,
   loading,
   error,
+  canOpen,
+  onOpenExtension,
   onToggle,
-  onToggleNav,
   onTogglePin,
   onMove,
   onCheckUpdate,
@@ -40,8 +29,9 @@ export function ExtensionsManage({
   exts: InstalledExt[]
   loading: boolean
   error: string | null
+  canOpen: ReadonlySet<string>
+  onOpenExtension: (id: string) => void
   onToggle: (id: string, enabled: boolean) => void
-  onToggleNav: (id: string) => void
   onTogglePin: (id: string) => void
   onMove: (from: number, to: number) => void
   onCheckUpdate: (id: string) => void
@@ -53,90 +43,23 @@ export function ExtensionsManage({
   onCleanup: () => void
   onOpenStore: () => void
 }) {
-  // 拖拽排序：拖起下标 + 悬停落点下标（纯交互瞬时态，不进数据层）
-  const [dragIdx, setDragIdx] = useState<number | null>(null)
-  const [overIdx, setOverIdx] = useState<number | null>(null)
-  // 「上传插件」由隐藏 file input 承担：点按钮 → 触发 input（文件必须由点击直接触发）
   const fileRef = useRef<HTMLInputElement>(null)
-  // 行尾 ⋯ 菜单当前展开的扩展 id（同一时刻至多一个）。atMore = 点 ⋯ 打开
-  // （锚定按钮行内定位）；否则为行上右键打开（fixed 在鼠标坐标）
-  const [openMenu, setOpenMenu] = useState<{
-    id: string
-    atMore?: boolean
-    x: number
-    y: number
-  } | null>(null)
-  const menuRef = useRef<HTMLDivElement | null>(null)
-  // 详情弹窗当前展示的扩展 id（⋯ 菜单里的「权限 N 项」打开）
+  const dragIndex = useRef<number | null>(null)
+  const pins = useExtensionPins()
   const [detailId, setDetailId] = useState<string | null>(null)
-  const detail = exts.find((e) => e.id === detailId) ?? null
-  // 「清理卸载残留」确认弹窗：破坏性动作，先确认再动手
   const [confirmCleanup, setConfirmCleanup] = useState(false)
-  // 「卸载」确认弹窗：携带待卸载的扩展（null = 关闭）；原 window.confirm 已迁移至此
   const [confirmUninstall, setConfirmUninstall] = useState<InstalledExt | null>(null)
-
-  const enabledCount = exts.filter((e) => e.status === 'active').length
-  const pendingUpdates = exts.filter((e) => e.update).length
-
-  /** 拖拽落位：写回全量 entryPath 序列（停用的也带着，否则重新启用时它会跳到末尾） */
-  const dropAt = (to: number) => {
-    const from = dragIdx
-    setDragIdx(null)
-    setOverIdx(null)
-    if (from === null || from === to) return
-    onMove(from, to)
-  }
-
-  /**
-   * 启用 / 禁用（⋯ 菜单动作项，文案即动作）：菜单里显示的是**将要执行**的动作 ——
-   * 启用中的扩展显示「禁用」，点击发 enabled=false 真正停用；禁用的显示「启用」，
-   * 点击发 enabled=true。真状态来自后端，界面只把意图交给调用方（store 里乐观翻）。
-   */
-  const toggle = (id: string) => {
-    const e = exts.find((item) => item.id === id)
-    if (e) onToggle(id, e.status !== 'active')
-  }
-  const togglePin = (id: string) => onTogglePin(id)
-  /** 显示在扩展模式标题栏（行内开关，tab 形态）：缺省显示，关掉即收进「更多扩展」折叠菜单 */
-  const toggleNav = (id: string) => onToggleNav(id)
-  /** 卸载是不可逆动作：菜单只负责打开确认弹窗，真删在弹窗的确认回调里 */
-  const uninstall = (e: InstalledExt) => setConfirmUninstall(e)
-
-  /** 行内更新钮双态：没查过 = 调后端检查；查到了 = 就地升级 */
+  const detail = exts.find((entry) => entry.id === detailId) ?? null
+  const enabledCount = exts.filter((entry) => entry.status !== 'disabled').length
+  const pendingUpdates = exts.filter((entry) => entry.update).length
+  const toggle = (id: string) =>
+    onToggle(id, exts.find((entry) => entry.id === id)?.status === 'disabled')
+  const togglePin = onTogglePin
+  const uninstall = setConfirmUninstall
   const checkUpdate = (id: string) => {
-    const e = exts.find((item) => item.id === id)
-    if (e?.update) onUpdate(id)
+    if (exts.find((entry) => entry.id === id)?.update) onUpdate(id)
     else onCheckUpdate(id)
   }
-
-  // ⋯ 菜单开着时：点菜单/按钮以外或按 Esc 收起
-  useEffect(() => {
-    if (!openMenu) return
-    const close = (ev: MouseEvent) => {
-      const t = ev.target as HTMLElement
-      if (!t.closest('.ext-menu') && !t.closest('.ext-more')) setOpenMenu(null)
-    }
-    const esc = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') setOpenMenu(null)
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', esc)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', esc)
-    }
-  }, [openMenu])
-
-  // 右键菜单（fixed 在鼠标坐标）防出屏：渲染后实测自身尺寸，越界一次 clamp
-  useLayoutEffect(() => {
-    if (!openMenu || openMenu.atMore) return
-    const el = menuRef.current
-    if (!el) return
-    const r = el.getBoundingClientRect()
-    const nx = Math.max(8, Math.min(openMenu.x, window.innerWidth - r.width - 8))
-    const ny = Math.max(8, Math.min(openMenu.y, window.innerHeight - r.height - 8))
-    if (nx !== openMenu.x || ny !== openMenu.y) setOpenMenu({ ...openMenu, x: nx, y: ny })
-  }, [openMenu])
 
   return (
     <div className="flex flex-1 flex-col gap-3 mt-3 pb-2.5">
@@ -144,12 +67,11 @@ export function ExtensionsManage({
           左上角的「扩展管理」互为原路返回（一进一出都在同一个角上） */}
       <div className="flex flex-none items-start justify-between gap-3">
         <div>
-          <div className="text-ink text-head font-bold tracking-[.2px]">扩展管理</div>
           <div className="text-ink-3 mt-0.5 text-ui">
             {loading
               ? '正在读取已安装扩展…'
               : exts.length > 0
-                ? `${exts.length} 个已安装 · ${enabledCount} 个启用中 · 拖动可调整顺序`
+                ? `${exts.length} 个已安装 · ${enabledCount} 个启用中`
                 : '还没有安装扩展'}
           </div>
         </div>
@@ -217,204 +139,107 @@ export function ExtensionsManage({
           <div className="text-label">右上角「扩展商店」里能直接装，也可以上传本地插件包</div>
         </div>
       ) : (
-        <div className="ext-list flex-1">
-          {exts.map((e, i) => {
-            const enabled = e.status === 'active'
+        <div className="ext-grid flex-1 content-start">
+          {exts.map((entry, index) => {
+            const enabled = entry.status !== 'disabled'
+            const isPinned = pins.includes(entry.entryPath)
             return (
-              <div
-                key={e.id}
-                className={`ext-row${enabled ? '' : ' disabled'}${dragIdx === i ? ' dragging' : ''}${
-                  overIdx === i && dragIdx !== null && dragIdx !== i ? ' over' : ''
-                }`}
+              <article
+                key={entry.id}
+                data-extension-card={entry.entryPath}
+                className="ext-card ext-installed-card"
                 draggable
-                // 点行开详情；拖拽不会误触发——dragstart 一旦发生浏览器就不再派发 click，
-                // 「点了没拖」才会走到这里。行内控件（开关/⋯/菜单/链接）自己消费点击，
-                // closest 排除后不冒泡成「打开详情」
-                onClick={(ev) => {
-                  if ((ev.target as HTMLElement).closest('button, a, .ext-menu')) return
-                  setDetailId(e.id)
+                onDragStart={(event) => {
+                  dragIndex.current = index
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData('text/plain', entry.name)
                 }}
-                onDragStart={() => setDragIdx(i)}
-                onDragOver={(ev) => {
-                  // 不 preventDefault 浏览器会拒绝落点，onDrop 不触发
-                  ev.preventDefault()
-                  setOverIdx(i)
+                onDragOver={(event) => {
+                  if (dragIndex.current !== null) event.preventDefault()
                 }}
-                onDrop={(ev) => {
-                  ev.preventDefault()
-                  dropAt(i)
+                onDrop={(event) => {
+                  event.preventDefault()
+                  const from = dragIndex.current
+                  dragIndex.current = null
+                  if (from !== null && from !== index) onMove(from, index)
                 }}
                 onDragEnd={() => {
-                  setDragIdx(null)
-                  setOverIdx(null)
-                }}
-                // 右键=更多菜单（fixed 在鼠标处）；菜单内部右键交还浏览器默认菜单
-                onContextMenu={(ev) => {
-                  ev.preventDefault()
-                  if ((ev.target as HTMLElement).closest('.ext-menu')) return
-                  setOpenMenu({ id: e.id, x: ev.clientX, y: ev.clientY })
+                  dragIndex.current = null
                 }}
               >
-                {/* 抓手行首常隐、hover 显形：整行可拖，抓手只是提示 */}
-                <Icon name="i-grip" className="ext-grip" />
-                <ExtIcon icon={e.icon} source="installed" name={e.name} tone={e.tone} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <Tooltip content={`${e.name} · ${e.entryPath}`}>
-                      <span className="ext-name">{e.name}</span>
-                    </Tooltip>
-                    <span className="ext-badge">v{e.version}</span>
-                    {/* 渲染引擎：后端声明了才展示（lynx / webview） */}
-                    {e.renderEngine ? (
-                      <Tooltip content={`渲染引擎 ${e.renderEngine}`}>
-                        <span className="ext-badge">{e.renderEngine}</span>
-                      </Tooltip>
-                    ) : null}
-                    {/* 权限数量：悬停 tooltip 列出全部（附中文说明），点开详情弹窗看完整信息 */}
-                    {e.permissions?.length ? (
-                      <Tooltip
-                        content={e.permissions
-                          .map((p) => (permDesc[p] ? `${p}（${permDesc[p]}）` : p))
-                          .join('\n')}
-                      >
-                        <span className="ext-badge perm" onClick={() => setDetailId(e.id)}>
-                          权限 {e.permissions.length}
-                        </span>
-                      </Tooltip>
-                    ) : null}
-                    {e.update ? (
-                      <Tooltip content="检查到新版本，可就地升级">
-                        <span className="ext-badge accent">可更新 v{e.update}</span>
-                      </Tooltip>
-                    ) : null}
-                    {e.status === 'error' ? (
-                      <Tooltip content="入口暂不可用，正在自动重试">
-                        <span className="ext-badge warn">运行异常</span>
-                      </Tooltip>
-                    ) : null}
-                    {e.status === 'disabled' ? (
-                      <Tooltip content="已禁用：扩展不参与运行，可在「更多」菜单重新启用">
-                        <span className="ext-badge">已禁用</span>
-                      </Tooltip>
-                    ) : null}
-                    {e.pinned ? <span className="ext-badge accent">常驻</span> : null}
-                  </div>
-                  <div className="ext-meta">
-                    {/* 描述单独成行：太长就省略号截断，不再挤压后面的链接信息 */}
-                    {e.desc}
-                  </div>
-                  <div className="ext-meta">
-                    {/* 元信息固定第三行：来源 / 作者 / 主页，不随描述长短浮沉。
-                        作者与来源都可能为空（知音无作者、本地包无来源），空段直接不渲染 */}
-                    {(() => {
-                      const meta = [e.source, e.author].filter(Boolean).join(' · ')
-                      return (
-                        <>
-                          {meta ? <span className="dim">{meta}</span> : null}
-                          {e.homepage ? (
-                            <>
-                              {meta ? <span className="dim"> · </span> : null}
-                              <Tooltip content={e.homepage}>
-                                <a className="link" href={e.homepage} target="_blank">
-                                  主页 ↗
-                                </a>
-                              </Tooltip>
-                            </>
-                          ) : null}
-                        </>
-                      )
-                    })()}
-                  </div>
-                </div>
-                {/* 「显示在导航栏」用开关表达开/关（高频偏好，原在 ⋯ 菜单里）：
-                    开 = 以 tab 形态显示在扩展模式标题栏；关 = 收进「更多扩展」折叠菜单。
-                    停用项始终不进任何入口位，开关一并置灰，避免设了却看不到效果 */}
-                <Tooltip content="显示在导航栏">
-                  <Switch
-                    checked={e.showInNav !== false}
-                    disabled={!enabled}
-                    aria-label={`显示在导航栏：${e.name}`}
-                    onChange={() => toggleNav(e.id)}
-                    className={`switch${e.showInNav !== false ? ' on' : ''}`}
+                <div className="ext-card-top">
+                  <ExtIcon
+                    icon={entry.icon}
+                    name={entry.name}
+                    tone={entry.tone}
+                    source="installed"
                   />
-                </Tooltip>
-                {/* ⋯ 菜单收偏好与低频动作：启停也收进来（文案即动作），危险的卸载殿后 */}
-                <Tooltip content="更多操作">
-                  <button
-                    className={`ext-icobtn ext-more${openMenu?.id === e.id && openMenu.atMore ? ' on' : ''}`}
-                    aria-expanded={openMenu?.id === e.id && openMenu.atMore}
-                    onClick={() =>
-                      setOpenMenu(
-                        openMenu?.id === e.id && openMenu.atMore
-                          ? null
-                          : { id: e.id, atMore: true, x: 0, y: 0 }
-                      )
-                    }
-                  >
-                    <Icon name="i-more" />
-                  </button>
-                </Tooltip>
-                {openMenu?.id === e.id ? (
-                  <div
-                    ref={openMenu.atMore ? undefined : menuRef}
-                    className="ext-menu"
-                    style={
-                      openMenu.atMore
-                        ? undefined
-                        : // right: 'auto' 必须——类里的 right: 4px 与 fixed left 同设会把
-                          // 菜单宽度拉伸到近满屏，clamp 测量随之永不收敛（死循环）
-                          { position: 'fixed', left: openMenu.x, top: openMenu.y, right: 'auto' }
-                    }
-                  >
-                    {/* 启停：文案即动作 —— 启用中的显示「禁用」，点击发 enabled=false
-                        真正停用；禁用中的显示「启用」。store 乐观翻转，失败回滚并弹错 */}
-                    <button
-                      onClick={() => {
-                        setOpenMenu(null)
-                        toggle(e.id)
-                      }}
-                    >
-                      <Icon name="i-switch" />
-                      {enabled ? '禁用' : '启用'}
-                    </button>
-                    <button onClick={() => togglePin(e.id)}>
-                      <Icon name="i-pin" />
-                      常驻运行
-                      {e.pinned ? <Icon name="i-check" className="chk" /> : null}
-                    </button>
-                    <div className="sep"></div>
-                    {/* 详情：完整权限清单 + 行内放不下的 meta（描述全文也不截断） */}
-                    <button
-                      onClick={() => {
-                        setOpenMenu(null)
-                        setDetailId(e.id)
-                      }}
-                    >
-                      <Icon name="i-info" />
-                      详情
-                    </button>
-                    <button
-                      onClick={() => {
-                        setOpenMenu(null)
-                        checkUpdate(e.id)
-                      }}
-                    >
-                      <Icon name={e.update ? 'i-download' : 'i-refresh'} />
-                      {e.update ? `更新至 v${e.update}` : '检查更新'}
-                    </button>
-                    <button
-                      className="danger"
-                      onClick={() => {
-                        setOpenMenu(null)
-                        uninstall(e)
-                      }}
-                    >
-                      <Icon name="i-trash" />
-                      卸载
-                    </button>
+                  <div className="ext-card-title">
+                    <span className="ext-card-name" title={entry.name}>
+                      {entry.name}
+                    </span>
+                    <span className="ext-card-ver">v{entry.version}</span>
+                  </div>
+                  <Tooltip content={enabled ? '禁用' : '启用'}>
+                    <Switch
+                      checked={enabled}
+                      aria-label={entry.name + ' 启用状态'}
+                      onChange={(value) => onToggle(entry.id, value)}
+                      className={enabled ? 'switch on' : 'switch'}
+                    />
+                  </Tooltip>
+                </div>
+                {entry.desc ? (
+                  <p className="ext-card-desc" title={entry.desc}>
+                    {entry.desc}
+                  </p>
+                ) : null}
+                {entry.status === 'error' || entry.update ? (
+                  <div className="ext-card-tags">
+                    {entry.status === 'error' ? (
+                      <span className="ext-badge warn">运行异常</span>
+                    ) : null}
+                    {entry.update ? (
+                      <button className="ext-badge accent" onClick={() => onUpdate(entry.id)}>
+                        更新至 v{entry.update}
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
-              </div>
+                <div className="ext-card-foot">
+                  <div className="flex items-center gap-1.5">
+                    {canOpen.has(entry.id) ? (
+                      <button
+                        className="ext-btn"
+                        aria-label={'打开扩展：' + entry.name}
+                        onClick={() => onOpenExtension(entry.id)}
+                      >
+                        打开
+                      </button>
+                    ) : null}
+                    <button
+                      className="ext-btn"
+                      aria-label={'扩展详情：' + entry.name}
+                      onClick={() => setDetailId(entry.id)}
+                    >
+                      详情
+                    </button>
+                  </div>
+                  {canOpen.has(entry.id) || isPinned ? (
+                    <Tooltip content={isPinned ? '取消固定' : '固定到工具栏'}>
+                      <button
+                        className="extension-tool extension-pin"
+                        type="button"
+                        aria-label={'固定到工具栏：' + entry.name}
+                        aria-pressed={isPinned}
+                        onClick={() => toggleExtensionPin(entry.entryPath)}
+                      >
+                        <Icon name="i-pin" />
+                      </button>
+                    </Tooltip>
+                  ) : null}
+                </div>
+              </article>
             )
           })}
         </div>
@@ -428,7 +253,7 @@ export function ExtensionsManage({
             <>
               <button className="ext-btn" onClick={() => toggle(detail.id)}>
                 <Icon name="i-switch" />
-                {detail.status === 'active' ? '禁用' : '启用'}
+                {detail.status === 'disabled' ? '启用' : '禁用'}
               </button>
               <button className="ext-btn" onClick={() => togglePin(detail.id)}>
                 <Icon name="i-pin" />

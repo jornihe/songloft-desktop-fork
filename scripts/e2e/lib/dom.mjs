@@ -343,14 +343,12 @@ window.__t = (() => {
         ).getAttribute('href'),
 
         /* 扩展面 */
-        extSidebar: vis('.ext-sidebar').length,
-        extRows: vis('.ext-row').length,
-        extNames: texts('.ext-row .ext-name'),
-        extBadges: texts('.ext-row .ext-badge'),
+        extCards: vis('[data-extension-card]').length,
+        extNames: texts('[data-extension-card] .ext-card-name'),
+        extBadges: texts('[data-extension-card] .ext-card-ver, [data-extension-card] .ext-badge'),
         storeCards: vis('.ext-card').length,
         storeNames: texts('.ext-card .ext-card-name'),
         storeActions: texts('.ext-card .ext-btn'),
-        extNavItems: texts('.ext-sidebar [data-ext-pane]'),
         pluginWebviews: vis('webview').length,
         pluginOverlays: vis('.plugin-view-overlay').length,
 

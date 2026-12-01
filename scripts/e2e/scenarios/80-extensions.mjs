@@ -2,7 +2,7 @@
  * 扩展面：管理 / 商店 / 订阅源 / 扩展页 webview。
  *
  * 断言口径：
- *   · 管理页三行来自插件列表 + 顺序端点 + 状态端点，**顺序与角标**一起断言；
+ *   · 管理页卡片来自插件列表、顺序和状态；
  *   · 商店四张卡的动作文字是「按条目状态推出来的」四档，写死成一档就会红；
  *   · 订阅源弹窗里 GitHub 发现那张卡的 Token 不能回填（只显示「已配置（末尾 WXYZ）」）；
  *   · 扩展页是 <webview>（独立进程），判据是「挂上了 + 蒙层撤了」，只判挂上会漏掉一直转圈。
@@ -16,16 +16,35 @@ export default {
   reset: 'reload',
   steps: [
     {
+      id: 'extensions-menu',
+      title: '从顶栏打开扩展菜单',
+      run: "window.__t.clickLabel('打开扩展菜单')",
+      probe: "window.__t.vis('[aria-label=扩展菜单]').length",
+      expect: { surface: exactly('native'), probe: exactly(1) }
+    },
+    {
+      id: 'pin-extension',
+      title: '固定「歌词补全」到扩展入口前',
+      run: "window.__t.clickLabel('固定到工具栏：歌词补全')",
+      probe: "window.__t.vis('[aria-label=打开已固定扩展：歌词补全]').length",
+      expect: { probe: exactly(1) }
+    },
+    {
+      id: 'settings-open',
+      title: '进入设置',
+      run: "window.__t.clickIcon('i-gear')",
+      expect: { setTitle: exactly('设置') }
+    },
+    {
       id: 'extensions-manage',
       title: '切到扩展面：管理页三个插件',
-      run: "window.__t.click('.segment button', '扩展')",
+      run: "window.__t.click('.set-nav button.n', '扩展')",
       timeoutMs: 12000,
       expect: {
-        surface: exactly('extensions'),
-        extRows: exactly(3),
+        surface: exactly('native'),
+        extCards: exactly(3),
         extNames: containsAll('电台时光机', '歌词补全', '豆瓣标签'),
-        extBadges: containsAll('v2.0.1', 'v1.2.0', 'v0.9.3', '运行异常'),
-        extSidebar: exactly(1)
+        extBadges: containsAll('v2.0.1', 'v1.2.0', 'v0.9.3', '运行异常')
       }
     },
     {
@@ -74,7 +93,7 @@ export default {
     {
       id: 'plugin-page',
       title: '打开「歌词补全」：webview 挂上且蒙层撤掉',
-      run: "window.__t.click('.ext-sidebar .nav-item', '歌词补全')",
+      run: "window.__t.clickLabel('打开已固定扩展：歌词补全')",
       timeoutMs: 20000,
       expect: {
         pluginWebviews: exactly(1),
@@ -82,9 +101,15 @@ export default {
       }
     },
     {
+      id: 'return-menu',
+      title: '展开扩展页顶栏菜单',
+      run: "window.__t.clickLabel('打开扩展菜单')",
+      expect: { surface: exactly('extensions') }
+    },
+    {
       id: 'back-native',
       title: '切回原生面',
-      run: "window.__t.click('.segment button', '音乐')",
+      run: "window.__t.clickIn('[aria-label=扩展菜单]', 'button', '返回音乐')",
       expect: { surface: exactly('native'), navs: atLeast(5) }
     }
   ]
