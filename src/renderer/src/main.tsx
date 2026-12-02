@@ -35,6 +35,9 @@ if (!container) throw new Error('#root 不存在：index.html 被改坏了')
 const role = windowRole()
 const subtitle = role === 'subtitle'
 if (subtitle) document.documentElement.dataset.subtitle = 'true'
+else if (window.songloft?.window.nativeControls) {
+  document.documentElement.dataset.nativeWindowControls = 'true'
+}
 
 if (!subtitle) {
   void useAuth

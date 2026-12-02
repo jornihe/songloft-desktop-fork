@@ -2273,9 +2273,11 @@ export function SettingsPane({
                     : '登录后曲库与歌单跟随账号；本地模式下与账号无关的设置照常生效'}
                 </span>
               </div>
-              <Row title="关闭窗口时最小化到托盘" sub="开启后窗口不会退出，托盘图标继续控制播放">
-                <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
-              </Row>
+              {window.songloft.window.nativeControls ? null : (
+                <Row title="关闭窗口时最小化到托盘" sub="开启后窗口不会退出，托盘图标继续控制播放">
+                  <Toggle on={settings.trayIcon} onChange={set('trayIcon')} />
+                </Row>
+              )}
               <Row
                 title="迷你播放器置顶"
                 sub="切成迷你条时浮在其他窗口上层；Wayland 原生会话不支持置顶，需以 X11 后端启动"

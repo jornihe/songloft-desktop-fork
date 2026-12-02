@@ -1,5 +1,5 @@
 /**
- * 主窗口：无边框 + 自绘标题栏（媒体播放器的常见形态），位置尺寸记忆，
+ * 主窗口：主题标题栏、位置尺寸记忆，
  * 以及「不许离开自家界面」的导航围栏。
  *
  * ★ 迷你播放器就是这个窗口的另一种形态（`main/window-form.ts`），不是第二个 BrowserWindow。
@@ -43,8 +43,8 @@ export function createMainWindow(
     // 任务栏 / Alt-Tab / Dock 里的图标由窗口自己声明：不显式给就会退回 Electron 自带
     // 那枚（开发态尤其明显）。拿不到图标也不拦启动，交给系统默认值。
     icon: loadAppIcon() ?? undefined,
-    // ★ 无边框：标题栏由渲染层自绘，和播放器主题统一
-    frame: false,
+    // macOS 的窗口按钮由系统提供，内容仍延伸到标题栏。
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' } : { frame: false }),
     /*
      * ★ 透明窗口。整个程序的「窗口不透明度」（AppSettings.windowOpacity）全靠它 ——
      *   不透明的窗口里，渲染层把界面调得再淡也只是与窗口底色混在一起（看着像「变暗」），
@@ -93,6 +93,9 @@ export function createMainWindow(
     }
   })
 
+  if (process.platform === 'darwin' && initialForm === 'mini') {
+    window.setWindowButtonVisibility(false)
+  }
   if (saved.maximized) window.maximize()
 
   /*

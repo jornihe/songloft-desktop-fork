@@ -69,6 +69,8 @@ export interface SongloftBridge {
     accounts(): Promise<Record<string, ServerCredentialSummary>>
   }
   window: {
+    /** 主窗口是否使用系统提供的标题栏按钮。 */
+    nativeControls: boolean
     /**
      * 这几颗窗口钮一律**作用于调用它自己所在的那个窗口**（主进程按 event.sender 认窗口），
      * 不是「主窗口」：迷你窗那颗关闭只该关掉迷你条，不该把主界面一起收掉

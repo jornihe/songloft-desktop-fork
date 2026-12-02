@@ -120,6 +120,9 @@ function applyToDocument(settings: AppSettings, coverAccent: string | null): voi
    */
   if (settings.uiScale === 1) root.style.removeProperty('zoom')
   else root.style.setProperty('zoom', String(settings.uiScale))
+  if (root.dataset.nativeWindowControls) {
+    root.style.setProperty('--native-window-controls-inset', `${88 / settings.uiScale}px`)
+  }
 
   /*
    * 主题色：跟随封面取色优先，否则用设置页「外观」里指定的颜色（空串 = 跟随皮肤）。

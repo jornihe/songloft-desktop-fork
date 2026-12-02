@@ -11,6 +11,8 @@ import { Tooltip } from './Tooltip'
  *   跟着组件走，调用方不需要再补间距。
  */
 export function WindowControls() {
+  if (window.songloft?.window.nativeControls) return null
+
   return (
     <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
       <Tooltip content="最小化">

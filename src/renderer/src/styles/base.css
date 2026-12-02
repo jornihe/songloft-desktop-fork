@@ -573,6 +573,16 @@ html[data-form='mini'] body {
   -webkit-app-region: drag;
 }
 
+/* 原生红黄绿按钮不随网页缩放，应用操作从按钮右边开始。 */
+html[data-native-window-controls] .win-topbar,
+html[data-native-window-controls] .bigscreen .big-top {
+  padding-inline-start: var(--native-window-controls-inset, 88px);
+}
+
+html[data-native-window-controls][data-fullscreen='true'] .mini-switch {
+  display: none;
+}
+
 /*
  * 迷你条悬停换面（2026-11-27 结构定稿 + 用户「隐藏改 100% 透明、可触发 hover」）：
  * 根 .m-body 是 .titlebar drag 基线；信息层（.m-info）绝对定位垫底作「背景」，

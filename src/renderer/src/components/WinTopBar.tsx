@@ -172,7 +172,7 @@ export function WinTopBar({
           </button>
         </Tooltip>
         <Tooltip content="切换到迷你播放器">
-          <button className={ICON_BTN} onClick={onGotoMini}>
+          <button className={`mini-switch ${ICON_BTN}`} onClick={onGotoMini}>
             <Icon name="i-pip" />
           </button>
         </Tooltip>

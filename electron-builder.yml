@@ -206,6 +206,8 @@ mac:
     - target: zip
       arch: [arm64, x64]
   category: public.app-category.music
+  extendInfo:
+    NSLocalNetworkUsageDescription: SongLoft 需要访问局域网，以连接音乐服务器并查找可投送的音箱和电视。
   # 与 win / linux 同一份母版，electron-builder 自行转 .icns
   icon: build/icon-source.png
   # ⚠️ 产物**未签名**：CI 里没有证书，release.yml 用 CSC_IDENTITY_AUTO_DISCOVERY=false

@@ -20,6 +20,7 @@ import { QueuePanel, type QueueRow } from './QueuePanel'
 import { DlnaDialog } from './DlnaDialog'
 import { Slider } from './ui/Slider'
 import { Tooltip } from './ui/Tooltip'
+import { WindowControls } from './ui/WindowControls'
 import { fetchCoverLuminance } from '@/lib/accent'
 import { formatDuration, sec } from '@/lib/format'
 import { clampLineIndex, lineIndexAtY, wheelToPixels, type LineRectLike } from '@/lib/lyric-scrub'
@@ -761,25 +762,7 @@ export function BigScreen({
               <Icon name="i-chev-down" />
             </button>
           </Tooltip>
-          {/* 窗口控制：与 WinTopBar 同一颗 class 串、同三个动作 —— 大屏盖住了顶栏，
-              这三颗是全窗唯一能最小化 / 最大化 / 关闭的入口，缺了点击就没人响应 */}
-          <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
-            <Tooltip content="最小化">
-              <button onClick={() => void window.songloft.window.minimize()}>
-                <Icon name="i-min" />
-              </button>
-            </Tooltip>
-            <Tooltip content="最大化">
-              <button onClick={() => void window.songloft.window.toggleMaximize()}>
-                <Icon name="i-max" />
-              </button>
-            </Tooltip>
-            <Tooltip content="关闭">
-              <button className="close" onClick={() => void window.songloft.window.close()}>
-                <Icon name="i-close" />
-              </button>
-            </Tooltip>
-          </div>
+          <WindowControls />
         </div>
         {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
         <div

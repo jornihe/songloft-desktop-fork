@@ -1,9 +1,7 @@
 /**
  * 应用菜单。
  *
- * 窗口是无边框的，菜单栏看不见 —— 但它仍然提供**全局加速键**（F11 全屏、
- * Ctrl+Shift+I 开发者工具、Ctrl+Q 退出…），这些键需要在渲染层之外也能生效，
- * 所以菜单还是要挂上。
+ * macOS 使用系统菜单栏。其他平台的窗口不显示菜单栏，窗口快捷键仍在主进程生效。
  *
  * 播放相关快捷键（空格、方向键…）不在这里，交给渲染层的 keydown 处理：
  * 那些键有上下文（输入框聚焦时不该触发），放在主进程会失去上下文判断。
@@ -16,6 +14,19 @@ import { REPO_URL, UPSTREAM_URL } from '@shared/links'
 import { announceLocalFiles, openLocalFilesDialog } from './local-files'
 
 export function installAppMenu(getWindow: () => BrowserWindow | null): void {
+  const isMac = process.platform === 'darwin'
+  const settingsItem: Electron.MenuItemConstructorOptions = {
+    label: '设置…',
+    accelerator: 'CmdOrCtrl+,',
+    click: () => getWindow()?.webContents.send(IPC.onNavigate, '/settings')
+  }
+  const fileActions: Electron.MenuItemConstructorOptions[] = isMac
+    ? [{ label: '关闭窗口', role: 'close' }]
+    : [
+        { ...settingsItem, label: '设置' },
+        { type: 'separator' },
+        { label: '退出', accelerator: 'CmdOrCtrl+Q', role: 'quit' }
+      ]
   const template: Electron.MenuItemConstructorOptions[] = [
     {
       label: '文件',
@@ -33,13 +44,7 @@ export function installAppMenu(getWindow: () => BrowserWindow | null): void {
           }
         },
         { type: 'separator' },
-        {
-          label: '设置',
-          accelerator: 'CmdOrCtrl+,',
-          click: () => getWindow()?.webContents.send(IPC.onNavigate, '/settings')
-        },
-        { type: 'separator' },
-        { label: '退出', accelerator: 'CmdOrCtrl+Q', role: 'quit' }
+        ...fileActions
       ]
     },
     {
@@ -76,7 +81,7 @@ export function installAppMenu(getWindow: () => BrowserWindow | null): void {
         { label: '放大', role: 'zoomIn' },
         { label: '缩小', role: 'zoomOut' },
         { type: 'separator' },
-        { label: '全屏', accelerator: 'F11', role: 'togglefullscreen' }
+        { label: '全屏', accelerator: isMac ? undefined : 'F11', role: 'togglefullscreen' }
       ]
     },
     {
@@ -98,6 +103,24 @@ export function installAppMenu(getWindow: () => BrowserWindow | null): void {
       ]
     }
   ]
+
+  if (isMac) {
+    template.unshift({
+      label: 'Songloft Desktop',
+      submenu: [
+        { label: '关于 Songloft Desktop', role: 'about' },
+        { type: 'separator' },
+        settingsItem,
+        { type: 'separator' },
+        { label: '隐藏 Songloft Desktop', role: 'hide' },
+        { label: '隐藏其他应用', role: 'hideOthers' },
+        { label: '显示全部', role: 'unhide' },
+        { type: 'separator' },
+        { label: '退出 Songloft Desktop', role: 'quit' }
+      ]
+    })
+    template.splice(-1, 0, { label: '窗口', role: 'windowMenu' })
+  }
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }

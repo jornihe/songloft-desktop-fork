@@ -65,6 +65,7 @@ const bridge: SongloftBridge = {
       ipcRenderer.invoke(IPC.serversAccounts) as Promise<Record<string, ServerCredentialSummary>>
   },
   window: {
+    nativeControls: process.platform === 'darwin',
     minimize: () => ipcRenderer.invoke(IPC.windowMinimize) as Promise<void>,
     toggleMaximize: () => ipcRenderer.invoke(IPC.windowToggleMaximize) as Promise<boolean>,
     close: () => ipcRenderer.invoke(IPC.windowClose) as Promise<void>,

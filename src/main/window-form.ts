@@ -326,6 +326,7 @@ function enterMini(win: BrowserWindow, store: ConfigStore): void {
      setBounds 被 WM 挡 —— 见上面的大注），边缘缩放光标随之消失 */
   win.setResizable(false)
   enforceNonMaximized(win)
+  if (process.platform === 'darwin') win.setWindowButtonVisibility(false)
   applyFormOnTop(win, store, 'mini')
 }
 
@@ -358,6 +359,8 @@ function exitMini(win: BrowserWindow, store: ConfigStore): void {
     const current = win.getBounds()
     win.setBounds({ x: current.x, y: current.y, width, height })
   }, 80)
+  releaseMaximize(win)
+  if (process.platform === 'darwin') win.setWindowButtonVisibility(true)
   if (main?.maximized) win.maximize()
   applyFormOnTop(win, store, 'main')
 }

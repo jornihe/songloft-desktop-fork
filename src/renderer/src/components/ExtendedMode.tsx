@@ -22,7 +22,7 @@ import { useAuth } from '@/state/useAuth'
 import { Icon } from './ui/Icon'
 import { ExtensionsToolbar } from './ExtensionsToolbar'
 import { TitlebarHomeButton } from './TitlebarHomeButton'
-import { Tooltip } from './ui/Tooltip'
+import { WindowControls } from './ui/WindowControls'
 
 /** 宿主桥：guest → 宿主只走 console 通道（preload 被主进程移除，见 windows.ts） */
 const HOST_CALL_MARKER = '__SONGLOFT_PLUGIN_HOST_CALL__'
@@ -414,23 +414,7 @@ export function ExtendedMode({
             onMusic={onGotoNormal}
           />
         ) : null}
-        <div className="win-ctrls [&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 items-center flex gap-0.5 ml-0.5">
-          <Tooltip content="最小化">
-            <button onClick={() => void window.songloft.window.minimize()}>
-              <Icon name="i-min" />
-            </button>
-          </Tooltip>
-          <Tooltip content="最大化">
-            <button onClick={() => void window.songloft.window.toggleMaximize()}>
-              <Icon name="i-max" />
-            </button>
-          </Tooltip>
-          <Tooltip content="关闭">
-            <button className="close" onClick={() => void window.songloft.window.close()}>
-              <Icon name="i-close" />
-            </button>
-          </Tooltip>
-        </div>
+        <WindowControls />
       </div>
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 bg-surface-2">

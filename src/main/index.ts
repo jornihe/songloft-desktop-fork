@@ -627,13 +627,18 @@ function attachWindowHandlers(window: BrowserWindow): void {
   //   窗口一销毁，在途的写入就没了 —— 症状是「拖完音量立刻关窗，下次启动音量回旧值」。
   window.on('close', (event) => {
     if (isQuitting) return
-    if (!store.getSettings().closeToTray || !isTraySupported()) {
-      event.preventDefault()
-      if (process.platform === 'darwin') requestFlushThen(window, () => window.destroy())
-      else requestFlushThenQuit()
+    event.preventDefault()
+    if (process.platform === 'darwin') {
+      requestFlushThen(window, () => {
+        closeSubtitleWindow()
+        window.destroy()
+      })
       return
     }
-    event.preventDefault()
+    if (!store.getSettings().closeToTray || !isTraySupported()) {
+      requestFlushThenQuit()
+      return
+    }
     collapseWindow(window)
   })
 
@@ -1154,12 +1159,14 @@ if (gotTheLock) {
     disposeMediaKeys = registerMediaKeys(broadcastMediaCommand)
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (!mainWindow || mainWindow.isDestroyed()) {
         mainWindow = createMainWindow(store)
         // ★ 重建的窗口也要挂上监听，否则 closeToTray 与 mainWindow 置空就只对首个窗口有效
         attachWindowHandlers(mainWindow)
       } else {
-        mainWindow?.show()
+        if (mainWindow.isMinimized()) mainWindow.restore()
+        mainWindow.show()
+        mainWindow.focus()
       }
     })
   })

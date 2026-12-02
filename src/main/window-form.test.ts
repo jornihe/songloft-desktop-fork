@@ -64,6 +64,7 @@ function makeWin(options: { maximized?: boolean } = {}): FakeWin {
     setMaximumSize: vi.fn(),
     setMaximizable: vi.fn(),
     setFullScreenable: vi.fn(),
+    setWindowButtonVisibility: vi.fn(),
     setAlwaysOnTop: vi.fn(),
     setVisibleOnAllWorkspaces: vi.fn(),
     on: vi.fn(),
@@ -98,6 +99,11 @@ describe('切换形态时的置顶', () => {
     setWindowForm(win, makeStore({}), 'mini')
     setWindowForm(win, makeStore({}), 'main')
     expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(false)
+    expect(win.setFullScreenable).toHaveBeenLastCalledWith(true)
+    if (process.platform === 'darwin') {
+      expect(win.setWindowButtonVisibility).toHaveBeenNthCalledWith(1, false)
+      expect(win.setWindowButtonVisibility).toHaveBeenNthCalledWith(2, true)
+    }
   })
 
   it('同一形态重复设置不会再次动窗口（formOf 相同直接返回）', () => {
