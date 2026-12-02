@@ -350,6 +350,7 @@ function ServerSelect({
 }
 
 export function LoginPage() {
+  const nativeWindowControls = window.songloft.window.nativeControls
   const servers = useAuth((s) => s.servers)
   const busy = useAuth((s) => s.busy)
   const error = useAuth((s) => s.error)
@@ -383,11 +384,12 @@ export function LoginPage() {
     for (const item of toasts) dismiss(item.id)
   }, [])
 
-  // 登录态窗口锁：这一页显示期间窗口固定为 1024×680，并锁死缩放入口、堵死一切最大化
+  // 自绘窗口的登录态窗口锁：这一页显示期间窗口固定为 1024×680，并锁死缩放入口、堵死一切最大化
   // 途径（双击 drag 区 / 拖边吸附 / 系统快捷键，见 main/window-form.ts 的
   // setWindowLoginLock）；离开（登录成功 / 本地使用）时还原进登录页之前那份尺寸。
   // StrictMode 的双挂载是成对的开关，主进程那一侧对 false/true 连发做了防闪处理。
   useEffect(() => {
+    if (nativeWindowControls) return
     void window.songloft.window.setLocked(true)
     /*
      * ★ 挂载后必须补一次 nudge：App 首帧那次 nudge 算的是主界面的拖拽区域，登录页是
@@ -400,7 +402,7 @@ export function LoginPage() {
       window.clearTimeout(timer)
       void window.songloft.window.setLocked(false)
     }
-  }, [])
+  }, [nativeWindowControls])
 
   const [url, setUrl] = useState('')
   const [name, setName] = useState('')
@@ -634,13 +636,13 @@ export function LoginPage() {
           「本地使用」点不动的根因；nudge 补救也盖不住这种结构性重叠）。
           与主界面顶栏完全同构后，行为必然一致（主界面的顶栏按钮一直是可点的）。
       */}
-      <div className="titlebar absolute flex-none inset-x-0 top-0 z-2 h-11">
+      <div className="login-titlebar titlebar absolute flex-none inset-x-0 top-0 z-2 h-11">
         {/* 本地使用：回免登录主界面（useAuth.closeLogin，guest 一位 → 主界面）。
             这颗钮是「不连服务器」的常驻出口 —— 点它就一定是本地使用，与登录状态无关 */}
         <button
           type="button"
           aria-label="本地使用"
-          className="[&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-150 flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-ctl text-label text-ink-2 top-2.5 transition-all"
+          className="login-back [&_.icon]:h-[15px] [&_.icon]:w-[15px] absolute cursor-pointer duration-150 flex-none flex gap-[5px] hover:bg-surface-2 hover:text-ink items-center left-[18px] px-[7px] py-[3px] rounded-ctl text-label text-ink-2 top-2.5 transition-all"
           onClick={closeLogin}
         >
           <Icon name="i-back" />
@@ -650,18 +652,20 @@ export function LoginPage() {
         {/* 窗口控制：登录页盖掉了主界面的窗控；最大化按钮不设 —— 登录态窗口已锁死
             尺寸（window:set-locked），放一颗点了没反应的钮只会让人困惑。
             位置对齐 WinTopBar（钮 h-6 垂直居中于 44px 条；右缘 14px） */}
-        <div className="[&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5">
-          <button aria-label="最小化" onClick={() => void window.songloft.window.minimize()}>
-            <Icon name="i-min" />
-          </button>
-          <button
-            aria-label="关闭"
-            className="close"
-            onClick={() => void window.songloft.window.close()}
-          >
-            <Icon name="i-close" />
-          </button>
-        </div>
+        {nativeWindowControls ? null : (
+          <div className="[&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5">
+            <button aria-label="最小化" onClick={() => void window.songloft.window.minimize()}>
+              <Icon name="i-min" />
+            </button>
+            <button
+              aria-label="关闭"
+              className="close"
+              onClick={() => void window.songloft.window.close()}
+            >
+              <Icon name="i-close" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 左列：整块毛玻璃（.login-aura 是它采样的光斑层，.login-glass 是玻璃本身）。
