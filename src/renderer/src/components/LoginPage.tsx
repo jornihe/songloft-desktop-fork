@@ -384,7 +384,7 @@ export function LoginPage() {
     for (const item of toasts) dismiss(item.id)
   }, [])
 
-  // 自绘窗口的登录态窗口锁：这一页显示期间窗口固定为 1024×680，并锁死缩放入口、堵死一切最大化
+  // Linux 的登录态窗口锁：这一页显示期间窗口固定为 1024×680，并锁死缩放入口、堵死一切最大化
   // 途径（双击 drag 区 / 拖边吸附 / 系统快捷键，见 main/window-form.ts 的
   // setWindowLoginLock）；离开（登录成功 / 本地使用）时还原进登录页之前那份尺寸。
   // StrictMode 的双挂载是成对的开关，主进程那一侧对 false/true 连发做了防闪处理。
@@ -649,9 +649,7 @@ export function LoginPage() {
           本地使用
         </button>
 
-        {/* 窗口控制：登录页盖掉了主界面的窗控；最大化按钮不设 —— 登录态窗口已锁死
-            尺寸（window:set-locked），放一颗点了没反应的钮只会让人困惑。
-            位置对齐 WinTopBar（钮 h-6 垂直居中于 44px 条；右缘 14px） */}
+        {/* 登录页的最小化与关闭按钮对齐 WinTopBar。 */}
         {nativeWindowControls ? null : (
           <div className="[&_.icon]:h-[13px] [&_.icon]:w-[13px] [&_button.close:hover]:bg-[#E5534B] [&_button.close:hover]:text-white [&_button:hover]:bg-surface-2 [&_button]:text-ink-2 [&_button]:grid [&_button]:h-6 [&_button]:place-items-center [&_button]:rounded-ctl [&_button]:w-6 absolute flex gap-0.5 right-3.5 top-2.5">
             <button aria-label="最小化" onClick={() => void window.songloft.window.minimize()}>

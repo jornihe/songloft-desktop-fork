@@ -816,19 +816,19 @@ function registerIpcHandlers(): void {
     const win = senderWindow(event)
     if (win) setMiniFormLayout(win, layout)
   })
-  /* macOS 登录页沿用当前原生窗口，避免重设尺寸与窗口样式造成闪烁。 */
+  /* Windows 和 macOS 的登录页沿用当前窗口。固定尺寸只用于 Linux。 */
   handle(IPC.windowSetLocked, (event, locked: boolean) => {
-    if (process.platform === 'darwin') return
+    if (process.platform !== 'linux') return
     const win = senderWindow(event)
     if (win) setWindowLoginLock(win, locked)
   })
   /*
-   * 强制重算拖拽区域：Chromium 在首帧算出的 draggable region 偶尔会把
+   * Linux 自绘标题栏首帧的 draggable region 偶尔会把
    * `no-drag` 的按钮一并算成拖拽区（按钮点不动、按下变拖窗口）。
-   * 自绘标题栏需要时用 1px 往返重算。macOS 的原生窗口调整会触发可见的重绘。
+   * 用 1px 往返重算。Windows 和 macOS 在调整窗口尺寸时会产生可见的重绘。
    */
   handle(IPC.windowNudge, (event) => {
-    if (process.platform === 'darwin') return
+    if (process.platform !== 'linux') return
     const win = senderWindow(event)
     if (!win || win.isDestroyed() || win.isMaximized() || win.isFullScreen()) return
     const bounds = win.getBounds()
