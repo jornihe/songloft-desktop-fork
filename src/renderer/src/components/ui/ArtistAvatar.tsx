@@ -9,9 +9,9 @@ import {
 } from 'react'
 import { ApiError, type ApiClient } from '@/api/client'
 import { getArtistPortraits, type MusicSource } from '@/api/music-source'
+import artistPlaceholder from '@/assets/artist-placeholder.jpg'
 import { useAuth } from '@/state/useAuth'
 import { CoverImg } from './CoverImg'
-import { Icon } from './Icon'
 
 type Lookup = (name: string) => Promise<string | undefined>
 const ArtistPortraitContext = createContext<Lookup | null>(null)
@@ -141,7 +141,13 @@ export function ArtistAvatar({
       data-artist-avatar
       className={`bg-surface-2 text-ink-3 relative grid shrink-0 place-items-center overflow-hidden rounded-full ${className}`}
     >
-      <Icon name="i-artist-silhouette" className="h-1/2 max-h-12 w-1/2 max-w-12" />
+      <img
+        src={artistPlaceholder}
+        alt=""
+        className="absolute inset-0 h-full w-full object-cover"
+        draggable={false}
+        data-artist-placeholder
+      />
       {url ? <CoverImg raw={url} width={width} loading="eager" /> : null}
     </span>
   )
