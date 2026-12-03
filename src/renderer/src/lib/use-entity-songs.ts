@@ -22,6 +22,7 @@ import { useLocalFiles } from '@/state/useLocalFiles'
 import { useSongRows } from '@/lib/use-song-rows'
 
 import { albumTracks, artistTracks } from './entity'
+import { artistNameKey, artistSearchNames, displayArtistName } from './artist-names'
 import type { LibraryRow } from './song-row'
 
 /** 歌手页一次取到上限：歌手曲目通常在几百以内，2000 足够覆盖，且不让后端扫全库 */
@@ -34,7 +35,7 @@ export type EntityKind = 'artist' | 'album'
 export type EntitySourceError = 'no-client' | 'failed'
 
 function artistCredit(name: string | null): string {
-  return (name ?? '').normalize('NFKC').trim().toLocaleLowerCase()
+  return artistNameKey(displayArtistName(name ?? ''))
 }
 
 export type EntitySongs = {
@@ -110,7 +111,19 @@ export function useEntitySongs(input: {
       kind === 'artist'
         ? { artist: target, limit, sort: 'album', order: 'asc' }
         : { album: target, artist: artist || undefined, limit, sort: 'title', order: 'asc' }
-    getSongs(client, query)
+    const queries = artist
+      ? artistSearchNames(artist).map((name) => ({ ...query, artist: name }))
+      : [query]
+    Promise.all(queries.map((candidate) => getSongs(client, candidate)))
+      .then((results) => {
+        const songsById = new Map<number, Song>()
+        let remaining = 0
+        for (const { songs, total } of results) {
+          for (const song of songs) songsById.set(song.id, song)
+          remaining += Math.max(0, total - songs.length)
+        }
+        return { songs: [...songsById.values()].slice(0, limit), total: songsById.size + remaining }
+      })
       .then(async (result) => {
         if (result.songs.length || !artist || token !== seqRef.current) return result
         // 网络曲目的展示署名有时尚未进入艺术家索引。只接回署名吻合的歌曲。
@@ -156,9 +169,9 @@ export function useEntitySongs(input: {
   const localFiltered = useMemo(() => {
     if (!local) return []
     const list = localSongs.filter((song) => {
-      if (kind === 'artist') return (song.artist ?? '') === target
+      if (kind === 'artist') return artistCredit(song.artist) === artistCredit(target)
       if ((song.album ?? '') !== target) return false
-      return !artist || (song.artist ?? '') === artist
+      return !artist || artistCredit(song.artist) === artistCredit(artist)
     })
     return kind === 'artist' ? artistTracks(list) : albumTracks(list)
   }, [local, localSongs, kind, target, artist])
@@ -177,7 +190,7 @@ export function useEntitySongs(input: {
     const ids = useLocalFiles
       .getState()
       .songs.filter((song) => {
-        if (kind === 'artist') return (song.artist ?? '') === target
+        if (kind === 'artist') return artistCredit(song.artist) === artistCredit(target)
         return (song.album ?? '') === target
       })
       .map((song) => song.id)

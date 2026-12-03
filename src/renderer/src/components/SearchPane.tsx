@@ -15,6 +15,7 @@ import { OnlineSearchResults } from './OnlineSearchResults'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 import { toast } from '@/state/useToasts'
+import { artistNameKey, artistSearchNames } from '@/lib/artist-names'
 
 /* 与曲库/收藏/最近播放共用同一套内容壳、滚动与 1280px 护栏（样式挂在 .content 上） */
 const LIST_CONTENT = 'content on gap-3.5 min-h-full relative'
@@ -79,15 +80,22 @@ export function SearchPane({
     const controller = new AbortController()
     setState('loading')
     setError('')
-    getSongs(client, { keyword: query, limit: 500 })
-      .then(async (res) => {
+    Promise.all(
+      artistSearchNames(query).map((keyword) => getSongs(client, { keyword, limit: 500 }))
+    )
+      .then(async (results) => {
         if (cancelled) return
+        const songsById = new Map<number, ServerSong>()
+        for (const { songs } of results) {
+          for (const song of songs) {
+            if (!songsById.has(song.id)) songsById.set(song.id, song)
+          }
+        }
+        const found = [...songsById.values()]
         const legacyQuality = source?.protocol === 'netease-legacy' ? source : undefined
-        const sourceIds = res.songs.map(
-          (song) => legacyQuality && sourceTrackId(legacyQuality, song)
-        )
+        const sourceIds = found.map((song) => legacyQuality && sourceTrackId(legacyQuality, song))
         const ids = [...new Set(sourceIds.filter((id) => id !== undefined))]
-        const rows = res.songs.map((song, index) =>
+        const rows = found.map((song, index) =>
           sourceIds[index] === undefined ? song : { ...song, format: '', bit_rate: 0 }
         )
         setSongs(rows)
@@ -130,10 +138,12 @@ export function SearchPane({
   const rows = useSongRows(songs)
   const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
   const matchedPlaylists = useMemo(() => {
-    const k = query.trim().toLowerCase()
-    if (!k) return []
+    if (!query.trim()) return []
+    const names = artistSearchNames(query).map(artistNameKey)
     return regularPlaylists(playlists).filter((p) =>
-      [p.name, p.description].some((v) => (v ?? '').toLowerCase().includes(k))
+      [p.name, p.description].some((value) =>
+        names.some((name) => artistNameKey(value ?? '').includes(name))
+      )
     )
   }, [playlists, query])
 

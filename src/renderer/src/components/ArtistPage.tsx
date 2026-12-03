@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 
 import type { Song } from '@shared/types'
+import { displayArtistName } from '@/lib/artist-names'
 import {
   albumGroups,
   durationText,
@@ -48,7 +49,7 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
   const authed = useAuth((s) => s.status === 'authenticated')
   // 路由明确要走本机，或当前根本没有会话（登录页之外切回来 / 退出登录）：都按本机数据看
   const local = route.local === true || !authed
-  const artist = route.artist
+  const artist = displayArtistName(route.artist)
 
   const data = useEntitySongs({ kind: 'artist', artist, local, songIds: route.songIds })
   const favoriteIds = usePlaylists((s) => s.favoriteIds)

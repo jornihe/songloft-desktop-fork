@@ -14,6 +14,7 @@ import {
   type TrackQuality
 } from '@/api/music-source'
 import { NETEASE_PLUGIN } from '@/api/netease'
+import { artistSearchNames } from '@/lib/artist-names'
 import { gradOf } from '@/lib/grad-of'
 import { rowAddedAt, rowDuration, rowFormat } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
@@ -56,9 +57,16 @@ export function OnlineSearchResults({
     if (query.length > 100) {
       setError('在线搜索关键词最多 100 字')
     } else {
-      void searchMusicSource(client, source, query, controller.signal)
-        .then(async (results) => {
+      const [primary, alternate] = artistSearchNames(query)
+      const search = searchMusicSource(client, source, primary, controller.signal)
+      const additional = alternate
+        ? searchMusicSource(client, source, alternate, controller.signal).catch(() => [])
+        : Promise.resolve([])
+      void Promise.all([search, additional])
+        .then(async ([matches, aliases]) => {
           if (controller.signal.aborted) return
+          const seen = new Set(matches.map((track) => track.id))
+          const results = [...matches, ...aliases.filter((track) => !seen.has(track.id))]
           setTracks(results)
           if (!results.length) return
           const formats = await loadSourceQuality(

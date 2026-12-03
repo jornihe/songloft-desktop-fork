@@ -15,12 +15,14 @@ import { Icon } from './Icon'
 
 type Lookup = (name: string) => Promise<string | undefined>
 const ArtistPortraitContext = createContext<Lookup | null>(null)
+const PORTRAIT_TTL_MS = 5 * 60_000
+const RETRY_DELAYS_MS = [5_000, 15_000] as const
 
 function createLookup(client: ApiClient, source: MusicSource): Lookup {
-  const cache = new Map<string, Promise<string | undefined>>()
+  const cache = new Map<string, { result: Promise<string | undefined>; expiresAt: number }>()
   const queue = new Map<string, (url?: string) => void>()
   let running = false
-  let available = true
+  let unavailableUntil = 0
 
   const flush = async () => {
     if (running) return
@@ -31,24 +33,33 @@ function createLookup(client: ApiClient, source: MusicSource): Lookup {
       for (const name of names) queue.delete(name)
 
       let portraits: Map<string, string> | undefined
-      if (available) {
+      if (Date.now() >= unavailableUntil) {
         try {
           portraits = await getArtistPortraits(client, source, names)
         } catch (error) {
-          if (error instanceof ApiError && error.status === 404) available = false
+          if (error instanceof ApiError && error.status === 404) {
+            unavailableUntil = Date.now() + RETRY_DELAYS_MS[1]
+          }
         }
       }
-      for (const [name, resolve] of batch) resolve(portraits?.get(name))
+      for (const [name, resolve] of batch) {
+        const url = portraits?.get(name)
+        const entry = cache.get(name)
+        if (entry) {
+          entry.expiresAt = Date.now() + (url ? PORTRAIT_TTL_MS : RETRY_DELAYS_MS[0])
+        }
+        resolve(url)
+      }
     }
     running = false
   }
 
   return (name) => {
     const cached = cache.get(name)
-    if (cached) return cached
-    if (!available) return Promise.resolve(undefined)
+    if (cached && Date.now() < cached.expiresAt) return cached.result
+    if (Date.now() < unavailableUntil) return Promise.resolve(undefined)
     const result = new Promise<string | undefined>((resolve) => queue.set(name, resolve))
-    cache.set(name, result)
+    cache.set(name, { result, expiresAt: Infinity })
     queueMicrotask(() => void flush())
     return result
   }
@@ -87,21 +98,35 @@ export function ArtistAvatar({
   useEffect(() => {
     const element = target.current
     if (!lookup || !element || !artist || artist.length > 100) return
-    let mounted = true
+    let visible = false
+    let loading = false
+    let retries = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
     const load = () => {
-      void lookup(artist).then((url) => {
-        if (mounted && url) setPortrait({ name: artist, lookup, url })
+      if (!visible || loading) return
+      loading = true
+      void lookup(artist).then((nextUrl) => {
+        loading = false
+        if (!visible) return
+        if (nextUrl) {
+          setPortrait({ name: artist, lookup, url: nextUrl })
+        } else if (retries < RETRY_DELAYS_MS.length) {
+          timer = setTimeout(load, RETRY_DELAYS_MS[retries++])
+        }
       })
     }
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        observer.disconnect()
-        load()
-      }
+      const nextVisible = entries.at(-1)?.isIntersecting ?? false
+      if (visible === nextVisible) return
+      visible = nextVisible
+      clearTimeout(timer)
+      retries = 0
+      load()
     })
     observer.observe(element)
     return () => {
-      mounted = false
+      visible = false
+      clearTimeout(timer)
       observer.disconnect()
     }
   }, [artist, lookup])

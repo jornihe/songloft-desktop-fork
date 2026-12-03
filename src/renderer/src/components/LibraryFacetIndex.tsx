@@ -4,6 +4,7 @@ import { getFacets, getSongs } from '@/api/endpoints'
 import { InfiniteFoot, useInfiniteRemote } from '@/lib/infinite'
 import type { Song, SongFacet, SongQuery } from '@shared/types'
 import { ArtistAvatar } from './ui/ArtistAvatar'
+import { artistNameKey, artistSearchNames, displayArtistName } from '@/lib/artist-names'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 
@@ -82,6 +83,29 @@ export function LibraryFacetIndex({
     fetch: async (offset, limit) => {
       if (!client || artist) return { items: [], total: 0 }
       try {
+        const names = field === 'artist' ? artistSearchNames(filter) : [filter]
+        if (names.length > 1) {
+          const responses = await Promise.all(
+            names.map((keyword) =>
+              getFacets(client, field, {
+                keyword,
+                limit: 100,
+                type: songType,
+                exclude_playlist_labels: excludeLabels,
+                sort: 'name'
+              })
+            )
+          )
+          const target = displayArtistName(filter)
+          const unique = new Map<string, SongFacet>()
+          for (const { facets } of responses) {
+            for (const entry of facets) {
+              if (displayArtistName(entry.value) === target) unique.set(entry.value, entry)
+            }
+          }
+          const items = [...unique.values()]
+          return { items: items.slice(offset, offset + limit), total: items.length }
+        }
         const res = await getFacets(client, field, {
           offset,
           limit,
@@ -108,25 +132,31 @@ export function LibraryFacetIndex({
     if (!client || !artist) return
     let alive = true
     setArtistAlbums({ songs: [], loading: true, error: false })
-    const load = async () => {
+    const load = async (name: string) => {
       const songs: Song[] = []
       while (alive) {
         const page = await getSongs(client, {
-          artist,
+          artist: name,
           type: songType,
           exclude_playlist_labels: excludeLabels,
           offset: songs.length,
           limit: 200
         })
-        if (!alive) return
+        if (!alive) break
         songs.push(...(page.songs ?? []))
         if (!page.songs?.length || songs.length >= page.total) break
       }
-      if (alive) setArtistAlbums({ songs, loading: false, error: false })
+      return songs
     }
-    void load().catch(() => {
-      if (alive) setArtistAlbums({ songs: [], loading: false, error: true })
-    })
+    void Promise.all(artistSearchNames(artist).map(load))
+      .then((groups) => {
+        if (!alive) return
+        const byId = new Map(groups.flat().map((song) => [song.id, song]))
+        setArtistAlbums({ songs: [...byId.values()], loading: false, error: false })
+      })
+      .catch(() => {
+        if (alive) setArtistAlbums({ songs: [], loading: false, error: true })
+      })
     return () => {
       alive = false
     }
@@ -134,11 +164,11 @@ export function LibraryFacetIndex({
 
   const local = useMemo(() => {
     const groups = new Map<string, SongFacet>()
-    const normalized = filter.toLocaleLowerCase()
+    const names = (field === 'artist' ? artistSearchNames(filter) : [filter]).map(artistNameKey)
     const catalogSongs = artist ? [...artistAlbums.songs, ...localSongs] : localSongs
     for (const song of catalogSongs) {
       const value = localFacetValue(song, field)
-      if (!value || !value.toLocaleLowerCase().includes(normalized)) continue
+      if (!value || !names.some((name) => artistNameKey(value).includes(name))) continue
       const existing = groups.get(value)
       const cover = song.cover_url || song.source_cover_url || ''
       groups.set(value, {
@@ -153,24 +183,23 @@ export function LibraryFacetIndex({
   }, [artist, artistAlbums.songs, localSongs, field, filter])
   const useRemote = Boolean(client && !artist)
   const entries = useMemo(() => {
-    if (!useRemote) return local
-    if (!local.length) return remote.items
-    const groups = new Map(remote.items.map((entry) => [entry.value, entry]))
-    for (const entry of local) {
-      const existing = groups.get(entry.value)
+    const groups = new Map<string, SongFacet>()
+    for (const entry of useRemote ? [...remote.items, ...local] : local) {
+      const value = field === 'artist' ? displayArtistName(entry.value) : entry.value
+      const existing = groups.get(value)
       groups.set(
-        entry.value,
+        value,
         existing
           ? {
               ...existing,
               count: existing.count + entry.count,
               cover_url: existing.cover_url || entry.cover_url
             }
-          : entry
+          : { ...entry, value }
       )
     }
     return [...groups.values()]
-  }, [local, remote.items, useRemote])
+  }, [field, local, remote.items, useRemote])
   const loading = artist ? artistAlbums.loading : remote.loading
   const error = artist ? artistAlbums.error : remote.error
   const grid = view === 'grid'

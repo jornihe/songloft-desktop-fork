@@ -17,6 +17,7 @@ import type { NativeRoute } from '@/state/useUi'
 import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
 import { ArtistAvatar } from './ui/ArtistAvatar'
+import { displayArtistName } from '@/lib/artist-names'
 import { PageHeading } from './ui/PageHeading'
 import { MusicSourceSelect } from './MusicSourceSelect'
 
@@ -235,9 +236,10 @@ export function HomePane({
     const played = new Map<string, { name: string; songIds: number[] }>()
     for (const song of recent) {
       if (!song.artist?.trim() || song.type === 'radio') continue
-      const existing = played.get(song.artist)
-      played.set(song.artist, {
-        name: song.artist,
+      const name = displayArtistName(song.artist)
+      const existing = played.get(name)
+      played.set(name, {
+        name,
         songIds: [...(existing?.songIds ?? []), song.id]
       })
     }
