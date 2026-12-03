@@ -726,7 +726,6 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: minmax(0, clamp(150px, min(44vh, 30vw), 420px)) auto;
     align-content: center;
-    column-gap: clamp(20px, 4vw, 76px);
     row-gap: clamp(12px, 2vh, 22px);
     padding-block-end: clamp(8px, 1.5vh, 16px);
   }
@@ -739,14 +738,31 @@
     justify-items: center;
   }
 
+  .big-cover-column,
+  .big-lyrics-column {
+    padding-inline: clamp(12px, 2vw, 40px);
+  }
+
   .big-lyrics-column {
     grid-column: 2;
     grid-row: 1;
   }
 
+  .big-lyrics {
+    font-size: clamp(14px, 1.78vw, 22px);
+    line-height: 1.5;
+    text-align: center;
+    overflow-wrap: anywhere;
+    scrollbar-gutter: stable both-edges;
+  }
+
+  .big-lyric-empty {
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
   @container big (max-width: 820px) {
-    .big-player-columns {
-      column-gap: calc(var(--spacing) * 5);
+    .big-lyrics {
+      font-size: clamp(12px, 1.78vw, 17.5px);
     }
   }
 

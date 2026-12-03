@@ -20,12 +20,16 @@ const PLAYLIST_ITEM =
 export function Sidebar({
   active,
   onChange,
+  onRoam,
+  roamLoading,
   onOpenPlaylist,
   frequentPlaylists,
   activePlaylistId
 }: {
   active: PaneId
-  onChange: (id: PaneId) => void
+  onChange: (id: Exclude<PaneId, 'roam'>) => void
+  onRoam: () => Promise<void>
+  roamLoading: boolean
   /** 点歌单项：进歌单页并直接打开这首歌单的详情（App 负责把请求递给 PlaylistsPane） */
   onOpenPlaylist?: (id: number) => void
   frequentPlaylists: Playlist[]
@@ -47,17 +51,32 @@ export function Sidebar({
       {(authed
         ? navItems
         : navItems.filter((n) => n.id === 'library' || n.id === 'liked' || n.id === 'recent')
-      ).map((n) => (
-        <div
-          key={n.id}
-          className={`nav-item ${NAV}${active === n.id ? ' active' : ''}`}
-          data-pane={n.id}
-          onClick={() => onChange(n.id)}
-        >
-          <Icon name={n.icon} />
-          {n.label}
-        </div>
-      ))}
+      ).map((n) =>
+        n.id === 'roam' ? (
+          <button
+            key={n.id}
+            type="button"
+            className={`nav-item ${NAV} disabled:cursor-wait`}
+            data-pane={n.id}
+            disabled={roamLoading}
+            aria-busy={roamLoading}
+            onClick={() => void onRoam()}
+          >
+            <Icon name={n.icon} />
+            {n.label}
+          </button>
+        ) : (
+          <div
+            key={n.id}
+            className={`nav-item ${NAV}${active === n.id ? ' active' : ''}`}
+            data-pane={n.id}
+            onClick={() => onChange(n.id)}
+          >
+            <Icon name={n.icon} />
+            {n.label}
+          </div>
+        )
+      )}
       {authed ? (
         <>
           <div className="side-sep bg-line flex-none h-[1px] mb-0 mt-2 mx-[9px]"></div>

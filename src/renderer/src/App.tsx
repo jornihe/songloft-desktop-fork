@@ -31,11 +31,11 @@ import { LibraryPane, LikedPane, PlaylistsPane, RecentPane } from './components/
 import { PlayerBar } from './components/PlayerBar'
 import { SearchPane } from './components/SearchPane'
 import { RemotePlaybackPane } from './components/RemotePlaybackPane'
-import { RoamPane } from './components/RoamPane'
 import { TodayPlaybackPane } from './components/TodayPlaybackPane'
 import { useFrequentPlaylists } from './lib/use-frequent-playlists'
 import { useTodayPlayback } from './lib/use-today-playback'
 import { useMusicSources } from './lib/use-music-sources'
+import { useRoamPlayback } from './lib/use-roam-playback'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
 import { PlaylistMetaModal } from './components/ui/PlaylistMetaModal'
@@ -203,6 +203,7 @@ function setDesktopLyricsOpen(open: boolean): void {
 
 export function App() {
   const musicSources = useMusicSources()
+  const roam = useRoamPlayback(musicSources)
   const getMcpMusicSources = useEffectEvent(() => musicSources)
   useEffect(() => {
     const execute = createMcpActions(() => getMcpMusicSources())
@@ -912,6 +913,8 @@ export function App() {
                     frequentPlaylists={frequentPlaylists}
                     activePlaylistId={route.name === 'playlist' ? route.id : undefined}
                     onChange={(id) => navigate(routeOfNav(id))}
+                    onRoam={roam.start}
+                    roamLoading={roam.loading}
                     onOpenPlaylist={openPlaylist}
                   />
                   {/*
@@ -961,17 +964,6 @@ export function App() {
                         active={surface === 'native' && slot === 'playlists'}
                         onOpen={openPlaylist}
                         onBack={closePlaylist}
-                      />
-                    </div>
-                  ) : null}
-                  {authed && visitedSlots.has('roam') ? (
-                    <div
-                      className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
-                      data-hidden={slot !== 'roam' ? 'true' : undefined}
-                    >
-                      <RoamPane
-                        active={surface === 'native' && slot === 'roam'}
-                        musicSources={musicSources}
                       />
                     </div>
                   ) : null}

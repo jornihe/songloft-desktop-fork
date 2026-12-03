@@ -4,7 +4,7 @@ import type { LyricLine, LyricWordProgress } from '@shared/lyric'
  * 满窗播放的一行歌词（含逐字填充、翻译 / 罗马音）。
  *
  * 逐字渐变的断点、已唱/未唱的字色、译/音的字号比例都只在这里一份。
- * 尺寸用视口单位 + 容器查询（`@max-[820px]` 那一族变体），调用方不塞类名。
+ * 正文沿用展开播放歌词区的字号。
  */
 
 const LYRIC_TONE = {
@@ -48,18 +48,12 @@ export function LyricRow({
   const isActive = index === activeIndex
   const worded = isActive && line.words.length > 0 && activeWord !== null
   const tone = lyricToneOf(index, activeIndex)
-  /*
-   * 只过渡颜色/透明度：字号若带过渡，居中测量会在动画后失效，高亮行就会从正中慢慢漂走。
-   */
-  const leading = 'leading-[1.5]'
-  const size = isActive
-    ? `${worded ? tone.text : 'text-accent'} text-[clamp(19px,2.45vw,32px)] font-semibold @max-[820px]/big:text-[clamp(15px,2.45vw,24px)]`
-    : `${tone.text} text-[clamp(14px,1.78vw,22px)] @max-[820px]/big:text-[clamp(12px,1.78vw,17.5px)]`
+  const color = isActive && !worded ? 'text-accent' : tone.text
 
   return (
     <div
       data-lyr={index}
-      className={`bl relative ${leading} transition-[color,opacity] duration-[200ms] ${size}`}
+      className={`bl relative transition-[color,opacity] duration-[200ms] ${color}`}
     >
       {worded && activeWord ? (
         <span aria-label={line.text}>

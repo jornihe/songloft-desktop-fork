@@ -17,7 +17,6 @@ import type { NativeRoute } from '@/state/useUi'
 /** 原生面的页面槽（DOM 里一个 `.page-keep` 一份） */
 export type SlotName =
   | 'remote'
-  | 'roam'
   | 'home'
   | 'library'
   | 'favorites'
@@ -33,7 +32,6 @@ export type SlotName =
 export const SLOT_ORDER: readonly SlotName[] = [
   'home',
   'library',
-  'roam',
   'remote',
   'favorites',
   'recent',
@@ -57,8 +55,6 @@ export function slotOf(route: NativeRoute): SlotName {
       return 'library'
     case 'remote':
       return 'remote'
-    case 'roam':
-      return 'roam'
     case 'favorites':
       return 'favorites'
     case 'recent':
@@ -92,8 +88,6 @@ export function navIdOf(route: NativeRoute): PaneId {
       return 'radio'
     case 'remote':
       return 'remote'
-    case 'roam':
-      return 'roam'
     case 'favorites':
       return 'liked'
     case 'recent':
@@ -114,7 +108,7 @@ export function navIdOf(route: NativeRoute): PaneId {
 }
 
 /** 侧栏 / 首页区头给出的 PaneId → 路由（「曲库」由调用方按登录态决定落哪一份内容） */
-export function routeOfNav(id: PaneId): NativeRoute {
+export function routeOfNav(id: Exclude<PaneId, 'roam'>): NativeRoute {
   switch (id) {
     case 'home':
       return { name: 'home' }
@@ -130,8 +124,6 @@ export function routeOfNav(id: PaneId): NativeRoute {
       return { name: 'radio' }
     case 'remote':
       return { name: 'remote' }
-    case 'roam':
-      return { name: 'roam' }
     case 'search':
       return { name: 'search' }
     case 'settings':
@@ -167,7 +159,6 @@ export function restorableOf(route: NativeRoute): RestorablePane | null {
     case 'album':
     case 'settings':
     case 'remote':
-    case 'roam':
     case 'search':
       return null
   }
@@ -199,7 +190,6 @@ const GUEST_BLOCKED: ReadonlySet<NativeRoute['name']> = new Set([
   'library',
   'folders',
   'radio',
-  'roam',
   'remote',
   'playlists',
   'playlist',

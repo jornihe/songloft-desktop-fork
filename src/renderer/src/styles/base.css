@@ -512,11 +512,9 @@ html[data-form='mini'] body {
   display: none;
 }
 
-/* 视频那一支要贴满内容区：大屏平时给封面 + 歌词留的左右 padding 在这里撤掉 */
+/* 视频画面铺到播放控件上方。 */
 .bigscreen[data-video='true'] .big-main {
-  padding-right: 0;
   padding-bottom: 0;
-  padding-left: 0;
 }
 
 /*

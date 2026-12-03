@@ -105,15 +105,16 @@ function measure(el: HTMLElement): { container: HTMLElement; geometry: RowGeomet
   if (!container) return null
   const cRect = container.getBoundingClientRect()
   const iRect = el.getBoundingClientRect()
+  const zoom = container.currentCSSZoom || 1
   return {
     container,
     geometry: {
       scrollTop: container.scrollTop,
-      containerTop: cRect.top,
+      containerTop: cRect.top / zoom,
       containerHeight: container.clientHeight,
       scrollHeight: container.scrollHeight,
-      rowTop: iRect.top,
-      rowHeight: iRect.height
+      rowTop: iRect.top / zoom,
+      rowHeight: iRect.height / zoom
     }
   }
 }

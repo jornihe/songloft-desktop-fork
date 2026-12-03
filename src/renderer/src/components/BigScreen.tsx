@@ -166,7 +166,7 @@ export function BigScreen({
   const statusLine = error ?? status
 
   /* 真歌词（player-core 已按当前曲目加载）：歌词区参照旧 renderer FullPlayer ——
-     列表撑满剩余高度自己滚、当前行 accent 放大；无词时一行弱灰占位（旧版是假数据）。
+     同步歌词、纯文本歌词和无词提示共用封面高度内的同一块歌词区。
      ★ 歌词同时是「拖动 / 滚轮定位播放进度」的把手：预览期间只写 scrub（时间行、
        进度线与高亮同步跟手），松手 / 停滚才 seek —— 与 PlayerProgress 的 scrub 协议
        完全同构，不碰 store 的播放/切歌逻辑。 */
@@ -175,6 +175,8 @@ export function BigScreen({
   const lyricFailed = usePlayer((s) => s.lyricFailed)
   const reloadLyrics = usePlayer((s) => s.reloadLyrics)
   const lyricLines = lyrics.lines
+  const hasTimeline = lyrics.synced && lyricLines.length > 0
+  const followLyrics = hasTimeline && lyricLines.length > 1
   /*
    * 手动检索歌词的弹窗：歌词区占位处「手动搜索歌词」打开它。
    * ★ 取的是**当前正在放**的那首（getState 而非订阅 —— 弹窗开合不需要跟着队列变）。
@@ -234,15 +236,6 @@ export function BigScreen({
      并提供「回到当前行」把播放中的那句重新居中。 */
   const [lyricsOverflow, setLyricsOverflow] = useState(false)
   const [showBackToCurrent, setShowBackToCurrent] = useState(false)
-  /* 末行也要能居中：列表底部垫半个可视高度的占位块，否则最后一行永远贴边。
-     用占位块而不是容器 padding —— padding 不能压缩，窗口缩小时会把容器顶住。
-     ★ 顶部**不垫**（2026-11-28 用户要求）：信息块下面就接第一句，中间不留空行。
-       代价是前几句没法再往上滚、居中不了 —— 靠「滚到顶就停住、当前行走到中线
-       才开始跟随」的时机控制来收敛，视觉上就是歌词自顶部顺次流出。
-     ★ 高度不走 state：measure() 里直接写 DOM 样式，与紧接着的回中在同一个
-       同步块里生效。走 state 时「回中先跑、占位高度后提交」会让居中读到旧高度，
-       缩放窗口后当前行被夹住、偏出中央（实测 1600×1000 偏差 -119px）。 */
-  const lyricPadBottomRef = useRef<HTMLDivElement>(null)
   const centerTimerRef = useRef<number | null>(null)
   const manualScrollRef = useRef(false)
   /* 落点固定在歌词区垂直中央：拖动滚的是歌词，落点本身不随内容位移。
@@ -328,48 +321,36 @@ export function BigScreen({
   //   看起来就是高亮跑得比歌词快、两句都歪在一边。改成 instant 后，位置与高亮
   //   在同一个 commit 里一起变（layout effect 内、paint 之前），不可能错位。
   useLayoutEffect(() => {
-    if (previewRef.current || manualScrollRef.current) return
-    centerLyricRow(activeIdx, 'instant')
+    if (!followLyrics || previewRef.current || manualScrollRef.current) return
+    centerLyricRow(Math.max(0, activeIdx), 'instant')
     // centerLyricRow 每次渲染都是新函数，收进依赖会让这个 effect 每帧重跑；
-    // 它读的只有 ref 与 DOM，真正的触发条件就是下面这三个。
+    // 它只读 ref 与 DOM，播放进度只在换行时触发跟随。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeIdx, showTranslation, showRoman])
+  }, [followLyrics, activeIdx, showTranslation, showRoman])
 
-  // 容器可视高度决定首尾占位块：在 layout 阶段量、同步重渲染，避免先按无留白滚一次再跳。
-  // 短歌词没有内容可滚时仍不戴 mask。
+  // 窗口变化时重新居中。淡出遮罩只计算实际歌词高度，排除首尾留白。
   useLayoutEffect(() => {
     const el = lyricsRef.current
     if (!el) return
+    const list = el.querySelector<HTMLElement>('.big-lyric-rows')
     const measure = () => {
-      const pad = `${Math.round(el.clientHeight / 2)}px`
-      const bottom = lyricPadBottomRef.current
-      if (bottom && bottom.style.height !== pad) bottom.style.height = pad
-      // 底部占位块让 scrollHeight 恒大于可视高度，判断「是否可滚」只能看歌词自身：
-      // 首行顶到末行底的高度真的超出可视区，才挂淡出遮罩。
-      const rows = el.querySelectorAll<HTMLElement>('[data-lyr]')
-      const content =
-        rows.length > 0
-          ? rows[rows.length - 1].getBoundingClientRect().bottom -
-            rows[0].getBoundingClientRect().top
-          : 0
-      setLyricsOverflow(lyricLines.length > 0 && content > el.clientHeight + 4)
-      updateBackButton()
-      /* 尺寸变化后每一行都可能换行、行高整片变过，当前行就不再是居中的了。
-         ResizeObserver 在容器尺寸真的变了时（窗口缩放、译/音开关、切歌）都会走到，
-         这里补一次即时回中；手势接管期间不动，免得把用户正在拖的位置抢回来。 */
-      if (!previewRef.current && !manualScrollRef.current) {
-        const idx = activeIdxRef.current
+      const content = list?.getBoundingClientRect().height ?? 0
+      setLyricsOverflow(content > el.getBoundingClientRect().height + 4)
+      if (followLyrics && !previewRef.current && !manualScrollRef.current) {
+        const idx = Math.max(0, activeIdxRef.current)
         scrollRowToCenter(
-          idx >= 0 ? el.querySelector<HTMLElement>(`[data-lyr="${idx}"]`) : null,
+          list?.querySelector<HTMLElement>(`[data-lyr="${idx}"]`) ?? null,
           'instant'
         )
       }
+      updateBackButton()
     }
     measure()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     observer?.observe(el)
+    if (list) observer?.observe(list)
     return () => observer?.disconnect()
-  }, [lyricLines.length, showTranslation, showRoman])
+  }, [followLyrics, lyricLines, showTranslation, showRoman])
 
   // 切歌 / 卸载时丢弃未提交的预览，免得旧歌的时间被 seek 到新歌上。
   useEffect(() => {
@@ -412,7 +393,7 @@ export function BigScreen({
   // 滚轮走原生非 passive 监听：React 的 onWheel 是 passive，preventDefault 挡不住外层滚动。
   useEffect(() => {
     const el = lyricsRef.current
-    if (!el || !lyrics.synced || lyricLines.length === 0) return
+    if (!el || !hasTimeline) return
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
       event.stopPropagation()
@@ -451,7 +432,7 @@ export function BigScreen({
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lyrics.synced, lyricLines.length, duration])
+  }, [hasTimeline, duration])
 
   const collectLineRects = (): LineRectLike[] => {
     const el = lyricsRef.current
@@ -473,7 +454,7 @@ export function BigScreen({
   }
 
   const onLyricDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (!lyrics.synced || lyricLines.length === 0 || event.button !== 0) return
+    if (!hasTimeline || event.button !== 0) return
     // 拦住冒泡，否则 big-main 的横向切歌手势会被同一次按下启动。
     event.stopPropagation()
     event.preventDefault()
@@ -509,8 +490,7 @@ export function BigScreen({
     // 内容跟手：指针向下 ⇒ scrollTop 减小，歌词往下走，中央落点逐行换目标
     const before = el.scrollTop
     el.scrollTop = drag.startTop - (event.clientY - drag.startY)
-    /* 夹在顶部（没垫占位块，靠前的句子滚不上去）或底部时列表其实没动，
-       目标也不该跟着换 —— 否则在顶边往下拖会把目标跳到后面几行。 */
+    // 滚动到边界时列表停住，预览目标也留在原处。
     if (el.scrollTop === before) return
     previewAtCenter()
   }
@@ -542,7 +522,7 @@ export function BigScreen({
   }
 
   const onLyricKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!lyrics.synced || lyricLines.length === 0) return
+    if (!hasTimeline) return
     const current = activeIdx >= 0 ? activeIdx : 0
     let target: number
     switch (event.key) {
@@ -758,17 +738,12 @@ export function BigScreen({
         </div>
         {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
         <div
-          className="big-main items-center flex flex-1 justify-center min-h-0 px-15 @max-[820px]/big:px-8 pb-2 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
+          className="big-main items-center flex flex-1 justify-center min-h-0 pb-2 relative z-1 cursor-grab select-none active:cursor-grabbing [touch-action:pan-y]"
           onPointerDown={onDown}
           onPointerMove={onMove}
           onPointerUp={onUp}
           onPointerCancel={onUp}
         >
-          {/* 内容直接坐在整窗一体化背景上（2026-11-28 用户定稿：不挂独立蒙版/面板）——
-              这层只是排版容器：限宽限高 + 双栏居中，无任何视觉样式。
-              ★ flex 列 + h-full：歌词区要 flex-1 撑满剩余高度自己滚（旧 renderer
-              .fullplayer-lyrics 的同款前提 —— 外面得先是 flex 列，那句 flex:1 才有处生效），
-              h-full 提供确定的高度；不再设 max-h —— 大窗把多出来的高度全给歌词。 */}
           {track.video ? (
             /*
              * 视频歌曲（is_video）：整块「左封面右歌词」让给画面 —— 与原版桌面端一致。
@@ -920,34 +895,28 @@ export function BigScreen({
                 </div>
                 {/* 歌词在封面高度内滚动，拖动落点位于可视区中央。 */}
                 <div className="big-lyrics-column flex min-h-0 min-w-0 flex-col items-center">
-                  {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
-                    （flex-1 + overflow-y-auto，细滚动条）。当前行 accent / ink 放大；
-                    其余行按距离分相邻 / 远两档（LYRIC_TONE），远近分明又都读得清。
-                    歌词框在右半侧居中，宽度随窗口收放。
-                    字号比例：当前行 32 / 非当前行 22（≈1.45 倍）把焦点压到正在唱的那句，
-                    两档都整体降了一档 —— 非当前行的上限 22 恒定小于歌名（clamp 20→38），
-                    层级从头到尾都是「歌名 > 歌词」，窄窗也一样（下限 14 < 歌名下限 20）；
-                    译文 0.62em、音译 0.56em 依次退一级，不再和正文抢视线。
-                    ★ 整块也是进度把手：pointer 拖动按落点选行，wheel 按行步进；
-                      预览时只动 scrub（进度线/高亮同步，不弹时间浮标），松手/停滚才 seek。
-                    ★ 浏览增强：可滚时上下淡出、拖动时歌词跟手滚动、Shift+滚轮纯浏览；
-                      回中按钮挂在滚动容器外，不随内容滚也不被 mask 淡掉。
-                    ★ 拖动时不再画落点虚线（2026-11-28 用户要求）：落点仍是「容器垂直正中」
-                      那一行，只是不再有横线提示 —— 拖动时高亮行本身就在正中，即所见落点。 */}
                   <div className="relative flex min-h-0 w-full max-w-105 flex-1 flex-col">
                     <div
                       ref={lyricsRef}
-                      role="slider"
-                      tabIndex={0}
-                      aria-label="歌词进度，方向键逐行定位，Home 与 End 跳首尾"
-                      aria-valuemin={0}
-                      aria-valuemax={Math.round(duration)}
-                      aria-valuenow={Math.round(position)}
-                      aria-valuetext={`${formatDuration(position)}，${activeLine?.text ?? '暂无歌词'}`}
-                      className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col gap-[clamp(12px,1.2vw,18px)] overflow-y-auto pr-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 touch-none [overflow-anchor:none] @max-[820px]/big:gap-[clamp(9px,1vw,14px)] ${
-                        /* 手势：整块大屏是「抓」（grab），歌词区曾用上下双箭头（ns-resize）
-                         提示可纵向拖动 —— 用户要求改回手掌，拖动中为「抓住」（grabbing） */
-                        lyricDragging ? 'cursor-grabbing' : 'cursor-grab'
+                      role={hasTimeline ? 'slider' : undefined}
+                      tabIndex={lyricLines.length ? 0 : undefined}
+                      aria-label={
+                        hasTimeline ? '歌词进度，方向键逐行定位，Home 与 End 跳首尾' : undefined
+                      }
+                      aria-valuemin={hasTimeline ? 0 : undefined}
+                      aria-valuemax={hasTimeline ? Math.round(duration) : undefined}
+                      aria-valuenow={hasTimeline ? Math.round(position) : undefined}
+                      aria-valuetext={
+                        hasTimeline
+                          ? `${formatDuration(position)}，${activeLine?.text ?? '暂无歌词'}`
+                          : undefined
+                      }
+                      className={`big-lyrics scroll relative flex min-h-0 flex-1 flex-col overflow-y-auto px-3 outline-none focus-visible:ring-1 focus-visible:ring-accent/60 [overflow-anchor:none] ${
+                        hasTimeline
+                          ? lyricDragging
+                            ? 'touch-none cursor-grabbing'
+                            : 'touch-none cursor-grab'
+                          : 'cursor-auto'
                       }`}
                       style={(lyricsOverflow ? LYRIC_FADE_STYLE : {}) as CSSProperties}
                       onScroll={updateBackButton}
@@ -957,94 +926,56 @@ export function BigScreen({
                       onPointerUp={onLyricUp}
                       onPointerCancel={onLyricUp}
                     >
-                      {/* 曲目信息（歌名 / 歌手 · 专辑）挂在滚动内容的最上方：它跟歌词一起
-                        滚走，不是 fixed / sticky、也不盖在列表上，只有往上滚到最前面才看得见。
-                        pt-[26px] 恰好等于上下淡出带的宽度 —— 滚到顶时被 mask 淡掉的是这段
-                        留白，标题不会被切掉一截。字号刻意压在歌名之下、非当前歌词之上。
-                        pointerdown 不外抛：点这块信息不该被当成「按停某句歌词」而跳转。 */}
+                      {followLyrics ? <div aria-hidden="true" className="h-1/2 flex-none" /> : null}
                       {lyricLines.length > 0 ? (
-                        <div
-                          data-lyric-head="true"
-                          className="flex-none pt-[26px] pb-[clamp(16px,2.6vh,26px)] text-left"
-                          onPointerDown={(e) => e.stopPropagation()}
-                        >
-                          <div className="text-ink truncate text-[clamp(15px,2vw,24px)] font-[650] leading-[1.3] tracking-[-0.02em] @max-[820px]/big:text-[clamp(13px,2vw,19px)]">
-                            {track.title}
-                          </div>
-                          <div className="mt-1 flex min-w-0 items-baseline gap-1.5 text-[clamp(12px,1.05vw,14px)]">
-                            <span className="text-ink-2 min-w-0 truncate font-medium">
-                              {track.artist}
-                            </span>
-                            {track.album ? (
-                              <>
-                                <span aria-hidden="true" className="text-ink-3 flex-none">
-                                  ·
-                                </span>
-                                <span className="text-ink-3 min-w-0 truncate">{track.album}</span>
-                              </>
-                            ) : null}
-                          </div>
+                        <div className="big-lyric-rows my-auto flex flex-none flex-col gap-[clamp(12px,1.2vw,18px)] @max-[820px]/big:gap-[clamp(9px,1vw,14px)]">
+                          {lyricLines.map((line, i) => (
+                            <LyricRow
+                              key={i}
+                              line={line}
+                              index={i}
+                              activeIndex={activeIdx}
+                              activeWord={activeWord}
+                              showTranslation={showTranslation}
+                              showRoman={showRoman}
+                            />
+                          ))}
                         </div>
-                      ) : null}
-                      {/* 顶部**不垫占位块**：信息块下面直接接第一句，读者不会看到一条
-                        凭空多出来的空行。歌词因此从顶部顺次往下流，当前行走到中线以前
-                        列表不动（scrollTop 夹在 0），过了中线才开始跟随居中 —— 首句居中
-                        让位给「不留空行」，这是 2026-11-28 用户定下的取舍。
-                        底部仍需占位块：末句要能滚到正中，否则永远贴边。
-                        （占位块而不是容器 padding：padding 不可压缩，窗口一缩容器
-                        会被顶住，歌词就溢出到控制栏下面。） */}
-                      {lyricLines.length > 0 ? (
-                        lyricLines.map((line, i) => (
-                          <LyricRow
-                            key={i}
-                            line={line}
-                            index={i}
-                            activeIndex={activeIdx}
-                            activeWord={activeWord}
-                            showTranslation={showTranslation}
-                            showRoman={showRoman}
-                          />
-                        ))
                       ) : (
-                        <div className="flex flex-1 flex-col items-center justify-center gap-1.5 py-8 text-center">
-                          <span className="text-ink-2 text-[clamp(14px,1.78vw,22px)] opacity-80">
+                        <div className="big-lyric-empty grid h-full flex-none justify-items-center">
+                          <span role="status" className="text-ink-2 row-start-2">
                             {lyricLoading ? '正在获取歌词…' : '暂无歌词'}
                           </span>
-                          {lyricFailed && !lyricLoading ? (
-                            <span className="text-ink-3 text-body">歌词获取失败</span>
-                          ) : (
-                            <span className="text-ink-3 text-body">当前曲目暂未提供歌词</span>
-                          )}
-                          {/* 两条出路：自动重试（丢掉缓存再取一次）与手工检索（改歌名/歌手）。
-                            pointerdown 要摘出来（.big-main 的横向切歌手势与歌词区的
-                            拖动定位都在 pointerdown 上，见译 / 音开关同一做法） */}
                           {!lyricLoading ? (
-                            <div className="mt-1 flex items-center gap-2">
-                              <button
-                                type="button"
-                                className="lyr-retry"
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onClick={() => void reloadLyrics()}
-                              >
-                                <Icon name="i-refresh" className="h-3 w-3" />
-                                重试
-                              </button>
-                              <button
-                                type="button"
-                                className="lyr-retry"
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onClick={openManualSearch}
-                              >
-                                <Icon name="i-search" className="h-3 w-3" />
-                                手动搜索歌词
-                              </button>
+                            <div className="row-start-3 flex flex-col items-center gap-2 pt-1.5">
+                              <span className="text-ink-3 text-body">
+                                {lyricFailed ? '歌词获取失败' : '当前曲目暂未提供歌词'}
+                              </span>
+                              <div className="flex flex-wrap justify-center gap-2">
+                                <button
+                                  type="button"
+                                  className="lyr-retry"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={() => void reloadLyrics()}
+                                >
+                                  <Icon name="i-refresh" className="h-3 w-3" />
+                                  重试
+                                </button>
+                                <button
+                                  type="button"
+                                  className="lyr-retry"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={openManualSearch}
+                                >
+                                  <Icon name="i-search" className="h-3 w-3" />
+                                  手动搜索歌词
+                                </button>
+                              </div>
                             </div>
                           ) : null}
                         </div>
                       )}
-                      {lyricLines.length > 0 ? (
-                        <div aria-hidden="true" ref={lyricPadBottomRef} className="flex-none"></div>
-                      ) : null}
+                      {followLyrics ? <div aria-hidden="true" className="h-1/2 flex-none" /> : null}
                     </div>
                     {showBackToCurrent ? (
                       <button
