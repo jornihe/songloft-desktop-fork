@@ -2,7 +2,7 @@
 
 把服务器曲库、在线音源和这台电脑的音乐放在一个桌面播放器里。打开首页就能看到日推和常听歌单，搜到的歌可以直接加入当前歌单，也可以加入独立的远程队列，再选择音箱或电视。
 
-[Windows x64 下载](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.3/Songloft-Desktop-2.0.3-windows-x64.exe) · [Apple 芯片 Mac 下载](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.3/Songloft-Desktop-2.0.3-macos-arm64.dmg) · [v2.0.3 发布说明](https://github.com/jornihe/songloft-desktop-fork/releases/tag/v2.0.3)
+[Windows x64 下载](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.4/Songloft-Desktop-2.0.4-windows-x64.exe) · [Apple 芯片 Mac 下载](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.4/Songloft-Desktop-2.0.4-macos-arm64.dmg) · [v2.0.4 发布说明](https://github.com/jornihe/songloft-desktop-fork/releases/tag/v2.0.4)
 
 ![SongLoft 深色首页，展示每日推荐、本地日推、最近收藏、今日播放和常听歌单](docs/preview/home.png)
 
@@ -55,11 +55,11 @@
 
 | 下载 | 打开方式 |
 | --- | --- |
-| [Windows x64 安装版](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.3/Songloft-Desktop-2.0.3-windows-x64.exe) | 运行 `.exe` 安装 |
-| [Windows x64 免安装版](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.3/Songloft-Desktop-2.0.3-windows-x64.zip) | 解压 `.zip` 后运行 |
-| [Apple 芯片 Mac（arm64）](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.3/Songloft-Desktop-2.0.3-macos-arm64.dmg) | 打开 `.dmg`，把应用拖进「应用程序」 |
+| [Windows x64 安装版](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.4/Songloft-Desktop-2.0.4-windows-x64.exe) | 运行 `.exe` 安装 |
+| [Windows x64 免安装版](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.4/Songloft-Desktop-2.0.4-windows-x64.zip) | 解压 `.zip` 后运行 |
+| [Apple 芯片 Mac（arm64）](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.4/Songloft-Desktop-2.0.4-macos-arm64.dmg) | 打开 `.dmg`，把应用拖进「应用程序」 |
 
-Windows 安装器未签名。Mac 安装包采用临时签名，未经过 Apple 公证。 [SHA-256 校验文件](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.3/SHA256SUMS.txt)
+Windows 安装器未签名。Mac 安装包采用临时签名，未经过 Apple 公证。 [SHA-256 校验文件](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.4/SHA256SUMS.txt)
 
 本机文件可以直接播放。要使用服务器曲库、歌单和在线音源，在侧栏点「连接服务器」，填入自己的 [SongLoft 后端](https://github.com/songloft-org/songloft)地址和账号。在线日推、在线搜索和漫游需要启用支持相应能力的扩展。
 

@@ -131,6 +131,12 @@ pnpm run release          # ★ 发版：升版本 + 提交 + 打 v* 标签 + �
 
 ### 3.1 发版
 
+`jornihe/songloft-desktop-fork` 每次合入上游功能或修复后，以同一提交构建 Windows x64
+安装包、免安装 ZIP 和 Apple 芯片 macOS 安装包。校验产物和 SHA-256 后，将它们连同
+发布说明上传到 fork 的同一个正式 Release，并读回确认。然后更新维护者的两台电脑，
+保留各自的应用数据与登录会话，核对实际启动的版本与发布产物。例行只读上游巡检仍按
+只读范围执行。
+
 `pnpm run release`（[bumpp](https://github.com/antfu-collective/bumpp)，配置见 `bump.config.ts`）
 一步做四件事：**升 `package.json` 版本 → 提交 → 打 `v<版本>` 标签 → 推送**。
 推送标签即触发 `.github/workflows/release.yml`：
