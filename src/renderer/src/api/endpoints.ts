@@ -46,6 +46,7 @@ import type {
   VolumeNormalizeSetting
 } from '@shared/types'
 import { normalizePlaylist, type FacetField } from '@shared/types'
+import { artistSearchNames } from '@/lib/artist-names'
 import type { ApiClient } from './client'
 
 /* ───────────────────────────── 认证 ───────────────────────────── */
@@ -120,6 +121,41 @@ export function getSongs(client: ApiClient, query: SongQuery): Promise<SongListR
   return client.request<SongListResponse>('/songs', {
     query: songQuery(query),
     timeoutMs: LIST_TIMEOUT_MS
+  })
+}
+
+export async function getArtistSongs(
+  client: ApiClient,
+  query: SongQuery,
+  artist: string
+): Promise<Song[]> {
+  const groups = await Promise.all(
+    artistSearchNames(artist).map(async (name) => {
+      const items: Song[] = []
+      for (;;) {
+        const { songs, total } = await getSongs(client, {
+          ...query,
+          artist: name,
+          offset: items.length,
+          limit: 200
+        })
+        items.push(...songs)
+        if (!songs.length || items.length >= total) return items
+      }
+    })
+  )
+  const songs = [...new Map(groups.flat().map((song) => [song.id, song])).values()]
+  if (groups.filter((group) => group.length > 0).length < 2) return songs
+  const field = query.sort && query.sort !== 'file_modified_at' ? query.sort : 'added_at'
+  const direction = query.order === 'asc' ? 1 : -1
+  return songs.sort((a, b) => {
+    const left = a[field] ?? ''
+    const right = b[field] ?? ''
+    const cmp =
+      typeof left === 'number' && typeof right === 'number'
+        ? left - right
+        : String(left).localeCompare(String(right), 'zh')
+    return cmp * direction || a.id - b.id
   })
 }
 

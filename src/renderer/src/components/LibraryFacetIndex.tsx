@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError, type ApiClient } from '@/api/client'
-import { getFacets, getSongs } from '@/api/endpoints'
+import { getArtistSongs, getFacets } from '@/api/endpoints'
 import { InfiniteFoot, useInfiniteRemote } from '@/lib/infinite'
 import type { Song, SongFacet, SongQuery } from '@shared/types'
 import { ArtistAvatar } from './ui/ArtistAvatar'
@@ -23,6 +23,7 @@ export type LibraryFacet = Exclude<LibraryCategory, 'all' | 'tracks'>
 
 export function localFacetValue(song: Song, field: LibraryFacet): string {
   if (field === 'decade') return song.year > 0 ? String(Math.floor(song.year / 10) * 10) : ''
+  if (field === 'artist') return displayArtistName(song.artist?.trim() ?? '')
   return song[field]?.trim() ?? ''
 }
 
@@ -132,27 +133,9 @@ export function LibraryFacetIndex({
     if (!client || !artist) return
     let alive = true
     setArtistAlbums({ songs: [], loading: true, error: false })
-    const load = async (name: string) => {
-      const songs: Song[] = []
-      while (alive) {
-        const page = await getSongs(client, {
-          artist: name,
-          type: songType,
-          exclude_playlist_labels: excludeLabels,
-          offset: songs.length,
-          limit: 200
-        })
-        if (!alive) break
-        songs.push(...(page.songs ?? []))
-        if (!page.songs?.length || songs.length >= page.total) break
-      }
-      return songs
-    }
-    void Promise.all(artistSearchNames(artist).map(load))
-      .then((groups) => {
-        if (!alive) return
-        const byId = new Map(groups.flat().map((song) => [song.id, song]))
-        setArtistAlbums({ songs: [...byId.values()], loading: false, error: false })
+    void getArtistSongs(client, { type: songType, exclude_playlist_labels: excludeLabels }, artist)
+      .then((songs) => {
+        if (alive) setArtistAlbums({ songs, loading: false, error: false })
       })
       .catch(() => {
         if (alive) setArtistAlbums({ songs: [], loading: false, error: true })

@@ -17,7 +17,8 @@ import {
 } from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH, SEGMENT } from '@/lib/wbui'
 import { gradOf } from '@/lib/grad-of'
-import { addRadios, deleteSong, getFacets, getSongs } from '@/api/endpoints'
+import { artistSearchNames, displayArtistName } from '@/lib/artist-names'
+import { addRadios, deleteSong, getArtistSongs, getFacets, getSongs } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLibrary } from '@/state/useLibrary'
 import { isDeletablePlaylist, usePlaylists } from '@/state/usePlaylists'
@@ -523,6 +524,11 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     exclude_playlist_labels: showHidden ? 'none' : undefined
   }
   const serverQueryKey = JSON.stringify(serverQuery)
+  const mergedArtistSongs = useRef<{
+    key: string
+    client: NonNullable<typeof client>
+    songs: Promise<ServerSong[]>
+  } | null>(null)
 
   // 播放上下文：曲库按筛选条件区分（同一份筛选下播起来的算一趟，旧 renderer 同口径）
   const serverPlayCtx: PlaybackContext = useMemo(
@@ -538,17 +544,27 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   } = useInfiniteRemote<ServerSong>({
     keyOf: (s) => s.id,
     resetKey: `server:${serverQueryKey}:${src}:${isFacetIndex}:${auth.status}:${auth.baseUrl ?? ''}`,
-    fetch: (offset, limit) => {
-      if (!client || src !== 'server' || isFacetIndex)
-        return Promise.resolve({ items: [], total: 0 })
-      return getSongs(client, {
-        ...serverQuery,
-        limit,
-        offset
-      }).then((res) => {
+    fetch: async (offset, limit) => {
+      if (!client || src !== 'server' || isFacetIndex) return { items: [], total: 0 }
+      const artistCredit = serverQuery.artist
+      if (artistCredit && artistSearchNames(artistCredit).length > 1) {
+        const cache = mergedArtistSongs.current
+        const request =
+          offset > 0 && cache?.key === serverQueryKey && cache.client === client
+            ? cache
+            : {
+                key: serverQueryKey,
+                client,
+                songs: getArtistSongs(client, serverQuery, artistCredit)
+              }
+        mergedArtistSongs.current = request
+        const songs = await request.songs
         markFresh('library:server')
-        return { items: res.songs, total: res.total }
-      })
+        return { items: songs.slice(offset, offset + limit), total: songs.length }
+      }
+      const res = await getSongs(client, { ...serverQuery, limit, offset })
+      markFresh('library:server')
+      return { items: res.songs, total: res.total }
     }
   })
 
@@ -668,7 +684,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     const query = keyword.toLocaleLowerCase()
     return localFiles.filter(
       (song) =>
-        (!artist || localFacetValue(song, 'artist') === artist) &&
+        (!artist || localFacetValue(song, 'artist') === displayArtistName(artist)) &&
         (!facet || !entry || localFacetValue(song, facet) === entry) &&
         (!query ||
           [song.title, song.artist, song.album, song.file_path].some((value) =>
