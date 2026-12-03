@@ -822,11 +822,8 @@
   }
 
   .remote-queue-table {
-    @apply min-w-0 overflow-x-auto;
-  }
-
-  .remote-queue-table > .lt {
-    min-width: 36rem;
+    container: remote-queue / inline-size;
+    min-width: 0;
   }
 
   .home-preview-sections {
@@ -877,6 +874,29 @@
 }
 
 @layer utilities {
+  /* 窄窗口压紧固定列，让远程队列继续由页面统一滚动。 */
+  @container remote-queue (max-width: 42rem) {
+    .remote-queue-table .lt {
+      --row-gap: clamp(4px, 1cqi, 10px);
+    }
+
+    .remote-queue-table .lt .c-r {
+      width: 15%;
+    }
+
+    .remote-queue-table .lt .c-x {
+      width: 12%;
+    }
+
+    .remote-queue-table .lt .c-y {
+      width: 10%;
+    }
+
+    .remote-queue-table .lt .c-t {
+      flex: 2;
+    }
+  }
+
   .btn-soft .icon,
   .btn-solid .icon,
   .lib-primary .icon,

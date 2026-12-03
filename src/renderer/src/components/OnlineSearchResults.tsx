@@ -13,6 +13,7 @@ import {
   type OnlineTrack,
   type TrackQuality
 } from '@/api/music-source'
+import { NETEASE_PLUGIN } from '@/api/netease'
 import { gradOf } from '@/lib/grad-of'
 import { rowAddedAt, rowDuration, rowFormat } from '@/lib/song-row'
 import { useAuth } from '@/state/useAuth'
@@ -109,7 +110,7 @@ export function OnlineSearchResults({
           cv: gradOf(track.title || id),
           cvUrl: track.cover || undefined,
           src: 'net' as const,
-          sourceLabel: source.name,
+          sourceLabel: source.entryPath === NETEASE_PLUGIN ? '网易云' : source.name,
           pt: stored ? rowAddedAt(stored.added_at) : undefined,
           f: rowFormat({
             format: quality?.format ?? track.format ?? '',
