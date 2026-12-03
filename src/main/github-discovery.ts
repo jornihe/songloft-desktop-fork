@@ -220,12 +220,7 @@ async function verify(input: {
   const { repository, proxy, token, revision, force } = input
   const key = `${repository.fullName}|${repository.defaultBranch}|${proxy}|${revision}`
   const cached = cache.get(key)
-  if (
-    !force &&
-    cached &&
-    cached.until > Date.now() &&
-    cached.plugin.repository.updatedAt === repository.updatedAt
-  ) {
+  if (!force && cached && cached.until > Date.now()) {
     return { ...cached.plugin, repository }
   }
 

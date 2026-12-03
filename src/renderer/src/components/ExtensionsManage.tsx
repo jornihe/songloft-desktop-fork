@@ -22,7 +22,7 @@ export function ExtensionsManage({
   onUpdateAll,
   onUninstall,
   onReinstall,
-  reinstalling,
+  installAction,
   onUpload,
   onRefresh,
   onCleanup,
@@ -41,7 +41,7 @@ export function ExtensionsManage({
   onUpdateAll: () => void
   onUninstall: (id: string) => void
   onReinstall: (id: string) => void
-  reinstalling: string | null
+  installAction: { id: string; kind: 'update' | 'reinstall' } | null
   onUpload: (file: File) => void
   onRefresh: () => void
   onCleanup: () => void
@@ -93,7 +93,11 @@ export function ExtensionsManage({
         </button>
         {/* 没有待更新就灰着：按钮亮不亮本身就是「有没有更新」的状态指示 */}
         <Tooltip content={pendingUpdates ? `${pendingUpdates} 个扩展有可用更新` : '没有可用的更新'}>
-          <button className="ext-btn" disabled={pendingUpdates === 0} onClick={onUpdateAll}>
+          <button
+            className="ext-btn"
+            disabled={pendingUpdates === 0 || installAction !== null}
+            onClick={onUpdateAll}
+          >
             <Icon name="i-refresh" />
             全部更新
           </button>
@@ -145,6 +149,8 @@ export function ExtensionsManage({
           {exts.map((entry, index) => {
             const enabled = entry.status !== 'disabled'
             const isPinned = pins.includes(entry.entryPath)
+            const operation = installAction?.id === entry.id ? installAction.kind : null
+            const update = operation ? operation === 'update' : Boolean(entry.update)
             return (
               <article
                 key={entry.id}
@@ -196,16 +202,9 @@ export function ExtensionsManage({
                     {entry.desc}
                   </p>
                 ) : null}
-                {entry.status === 'error' || entry.update ? (
+                {entry.status === 'error' ? (
                   <div className="ext-card-tags">
-                    {entry.status === 'error' ? (
-                      <span className="ext-badge warn">运行异常</span>
-                    ) : null}
-                    {entry.update ? (
-                      <button className="ext-badge accent" onClick={() => onUpdate(entry.id)}>
-                        更新至 v{entry.update}
-                      </button>
-                    ) : null}
+                    <span className="ext-badge warn">运行异常</span>
                   </div>
                 ) : null}
                 <div className="ext-card-foot">
@@ -228,17 +227,25 @@ export function ExtensionsManage({
                     </button>
                     <button
                       type="button"
-                      className="ext-btn"
-                      aria-label={'重装扩展：' + entry.name}
-                      disabled={reinstalling !== null}
-                      onClick={() => onReinstall(entry.id)}
+                      className={update ? 'ext-btn update' : 'ext-btn'}
+                      aria-label={(update ? '更新扩展：' : '重装扩展：') + entry.name}
+                      title={entry.update ? `更新至 v${entry.update}` : undefined}
+                      aria-busy={operation !== null}
+                      disabled={installAction !== null}
+                      onClick={() => (update ? onUpdate(entry.id) : onReinstall(entry.id))}
                     >
-                      {reinstalling === entry.id ? '重装中…' : '重装'}
+                      {operation === 'update'
+                        ? '更新中…'
+                        : operation === 'reinstall'
+                          ? '重装中…'
+                          : update
+                            ? '更新'
+                            : '重装'}
                     </button>
                     <button
                       type="button"
                       className="ext-btn danger"
-                      disabled={reinstalling === entry.id}
+                      disabled={operation !== null}
                       aria-label={'卸载扩展：' + entry.name}
                       onClick={() => onUninstall(entry.id)}
                     >
@@ -280,13 +287,18 @@ export function ExtensionsManage({
                 常驻运行
                 {detail.pinned ? <Icon name="i-check" /> : null}
               </button>
-              <button className="ext-btn" onClick={() => checkUpdate(detail.id)}>
+              <button
+                className="ext-btn"
+                disabled={installAction !== null}
+                onClick={() => checkUpdate(detail.id)}
+              >
                 <Icon name={detail.update ? 'i-download' : 'i-refresh'} />
                 {detail.update ? `更新至 v${detail.update}` : '检查更新'}
               </button>
               {/* 卸载先收起详情，确认弹窗再问一次；真删仍在确认回调里 */}
               <button
                 className="ext-btn danger"
+                disabled={installAction?.id === detail.id}
                 onClick={() => {
                   setDetailId(null)
                   onUninstall(detail.id)

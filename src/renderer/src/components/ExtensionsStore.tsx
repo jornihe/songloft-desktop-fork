@@ -17,7 +17,6 @@ import { DISCOVERY_FAILURE_TEXT, discoveryNote } from '@/lib/github-view'
 import { mergeStoreEntries } from '@/lib/store-merge'
 import { GITHUB_DISCOVERY_NAME } from '@shared/ipc'
 import {
-  comparePluginVersions,
   discoveryInstallState,
   discoveryRowKey,
   matchesDiscoveryCardKeyword,
@@ -50,7 +49,6 @@ const SEARCH =
 
 /** 服务端分页大小（与 refreshRegistry / GitHub 每页核对数对齐） */
 const PAGE_SIZE = 20
-const UPDATE_CHECK_MS = 5 * 60 * 1000
 const GITHUB_SOURCE_ID = 'github'
 
 /** 骨架屏占位卡宽度预设：名称/描述行逐卡抖动，避免整屏占位一模一样 */
@@ -86,43 +84,10 @@ const GITHUB_SOURCE: RegistrySource = {
 }
 
 function actionOf(e: StoreExt) {
+  if (e.installed || e.hasUpdate) return { label: '已安装', icon: 'i-check', installable: false }
   if (e.conflict) return { label: '入口冲突', icon: 'i-alert', installable: false }
   if (e.incompatible) return { label: '版本不兼容', icon: 'i-alert', installable: false }
-  if (e.hasUpdate && e.downloadUrl) return { label: '更新', icon: 'i-refresh', installable: true }
-  if (e.installed || e.hasUpdate) return { label: '已安装', icon: 'i-check', installable: false }
   return { label: '安装', icon: 'i-download', installable: true }
-}
-
-function StoreAction({
-  entry,
-  busy,
-  onInstall
-}: {
-  entry: StoreExt
-  busy: boolean
-  onInstall: (entry: StoreExt) => void
-}) {
-  const action = actionOf(entry)
-  if (!action.installable) {
-    const installed = action.icon === 'i-check'
-    return (
-      <span className={installed ? 'ext-btn primary pointer-events-none' : 'ext-badge flex-none'}>
-        <Icon name={action.icon} className={installed ? undefined : 'h-3 w-3'} />
-        {action.label}
-      </span>
-    )
-  }
-  return (
-    <button
-      className={entry.hasUpdate ? 'ext-btn update' : 'ext-btn primary'}
-      disabled={busy}
-      aria-busy={busy}
-      onClick={() => onInstall(entry)}
-    >
-      <Icon name={action.icon} />
-      {busy ? `${action.label}中…` : action.label}
-    </button>
-  )
 }
 
 /**
@@ -140,6 +105,7 @@ function StoreCard({
   onInstall: (e: StoreExt) => void
   onOpen: (id: string) => void
 }) {
+  const act = actionOf(e)
   return (
     <div
       className="ext-card"
@@ -156,7 +122,21 @@ function StoreCard({
           </Tooltip>
           <span className="ext-card-ver">v{e.version}</span>
         </div>
-        <StoreAction entry={e} busy={installing} onInstall={onInstall} />
+        {act.installable ? (
+          <button className="ext-btn primary" disabled={installing} onClick={() => onInstall(e)}>
+            <Icon name={act.icon} />
+            {installing ? '安装中…' : act.label}
+          </button>
+        ) : (
+          <span
+            className={
+              act.icon === 'i-check' ? 'ext-btn primary pointer-events-none' : 'ext-badge flex-none'
+            }
+          >
+            <Icon name={act.icon} className={act.icon === 'i-check' ? undefined : 'h-3 w-3'} />
+            {act.label}
+          </span>
+        )}
       </div>
       <p className="ext-card-desc">{e.desc || '暂无描述'}</p>
       <div className="ext-card-tags">
@@ -229,7 +209,7 @@ function toUiSource(source: ApiRegistrySource): RegistrySource {
  * `github:discover`（逐仓库核对清单与 release），两条共用同一份卡片、详情与安装。
  * 安装统一走 `/jsplugins/registry/install`（冲突需确认后覆盖），没有本地 mock。
  */
-export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: () => void }) {
+export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const client = useAuth((s) => s.client)
   const backendVersion = useAuth((s) => s.backendVersion)
   const installed = usePlugins((s) => s.plugins)
@@ -271,7 +251,6 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [installingId, setInstallingId] = useState<string | null>(null)
-  const installingRef = useRef(false)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [srcModal, setSrcModal] = useState(false)
   const reqRef = useRef(0)
@@ -314,15 +293,9 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
 
   const { entries, githubCount } = useMemo(() => {
     if (isGithub) return { entries: toDiscoveryCards(discovered), githubCount: 0 }
-    const installedByPath = new Map(installed.map((plugin) => [plugin.entryPath, plugin]))
+    const installedPaths = new Set(installed.map((plugin) => plugin.entryPath))
     const registry = registryEntries.map((entry) => {
-      if (!pluginsLoaded) return entry
-      const plugin = installedByPath.get(entry.entryPath)
-      if (plugin) {
-        const comparison = comparePluginVersions(entry.version, plugin.version)
-        if (!entry.installed || comparison === null || comparison > 0) return entry
-        return { ...entry, installedVersion: plugin.version, hasUpdate: false }
-      }
+      if (!pluginsLoaded || installedPaths.has(entry.entryPath)) return entry
       return {
         ...entry,
         installed: false,
@@ -360,88 +333,75 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
     usePluginUpdates.getState().applyStoreRows(entries, usePlugins.getState().plugins, githubProxy)
   }, [entries, loading, client, githubProxy])
 
-  /** 普通请求读取一页。后台刷新一次读回当前页数，保留滚动位置。 */
+  /** 拉取一页。append=false 先清空（搜索/换源/刷新），append=true 追加下一页 */
   const loadPage = useCallback(
-    async (target: number, { append = false, force = false, quiet = false } = {}) => {
+    async (target: number, append = false, force = false) => {
       const api = useAuth.getState().client
       if (!api) {
         setError('尚未连接服务器')
         setLoading(false)
         return
       }
-      const req = reqRef.current + 1
-      reqRef.current = req
-      const current = () => req === reqRef.current && useAuth.getState().client === api
-      if (!quiet) {
-        if (append) setLoadingMore(true)
-        else {
-          setLoading(true)
-          setLoadingMore(false)
-        }
-        setError(null)
-      }
-      const start = quiet ? 1 : target
+      const req = ++reqRef.current
+      if (append) setLoadingMore(true)
+      else setLoading(true)
+      setError(null)
       try {
         if (isGithub) {
-          const next = append ? [...discoveredRef.current] : []
-          for (let p = start; p <= target; p++) {
-            const res = await discoverGithub({
-              page: p,
-              search,
-              proxy: githubProxy,
-              token: githubToken,
-              force
-            })
-            if (!current() || (quiet && installingRef.current)) return
-            if (!res.ok) throw new Error(res.message)
-            if (quiet && res.page.incomplete) return
-            const rows = rankDiscoveryPlugins(res.page.plugins, search).filter(
-              (plugin) => !search || matchesDiscoveryCardKeyword(plugin, search)
-            )
-            next.push(...rows)
-            const more = res.page.nextPage != null && rows.length > 0
-            if (p < target && more) continue
-            discoveredRef.current = next
-            setDiscovered(next)
-            setRegistryTotal(res.page.total)
-            setPage(p)
-            setHasMore(more)
-            setWarnings([])
-            setGithubNote(discoveryNote(res.page))
-            break
-          }
-        } else {
-          const next = append ? [...entriesRef.current] : []
-          for (let p = start; p <= target; p++) {
-            const res = await refreshRegistry(api, {
-              page: p,
-              pageSize: PAGE_SIZE,
-              search,
-              sourceUrl,
-              sourceToken,
-              githubProxy,
-              force: force && p === start
-            })
-            if (!current() || (quiet && installingRef.current)) return
-            if (quiet && res.warnings.length && !res.plugins.length) return
-            next.push(...res.plugins.map(registryToStoreExt))
-            const more = res.plugins.length > 0 && p * PAGE_SIZE < res.total
-            if (p < target && more) continue
-            entriesRef.current = next
-            setRegistryEntries(next)
-            setRegistryTotal(res.total)
-            setPage(res.page)
-            setHasMore(more)
-            setWarnings(res.warnings)
+          const res = await discoverGithub({
+            page: target,
+            search,
+            proxy: githubProxy,
+            token: githubToken,
+            force
+          })
+          if (req !== reqRef.current) return
+          if (!res.ok) {
+            setError(res.message)
+            setDiscovered([])
+            discoveredRef.current = []
+            setRegistryTotal(0)
+            setHasMore(false)
             setGithubNote('')
-            break
+            return
           }
+          const rows = rankDiscoveryPlugins(res.page.plugins, search).filter(
+            (plugin) => !search || matchesDiscoveryCardKeyword(plugin, search)
+          )
+          const next = append ? [...discoveredRef.current, ...rows] : rows
+          discoveredRef.current = next
+          setDiscovered(next)
+          setRegistryTotal(res.page.total)
+          setPage(target)
+          // GitHub 一页可能被校验过滤成空；这时不自动翻下一页，免得连翻几页空结果
+          setHasMore(res.page.nextPage != null && rows.length > 0)
+          setWarnings([])
+          setGithubNote(discoveryNote(res.page))
+        } else {
+          const res = await refreshRegistry(api, {
+            page: target,
+            pageSize: PAGE_SIZE,
+            search,
+            sourceUrl,
+            sourceToken,
+            force
+          })
+          if (req !== reqRef.current) return
+          const mapped = res.plugins.map(registryToStoreExt)
+          const next = append ? [...entriesRef.current, ...mapped] : mapped
+          entriesRef.current = next
+          setRegistryEntries(next)
+          setRegistryTotal(res.total)
+          setPage(res.page)
+          setHasMore(next.length < res.total)
+          setWarnings(res.warnings)
+          setGithubNote('')
         }
-        setError(null)
       } catch (e: unknown) {
-        if (current() && !quiet) setError(e instanceof Error ? e.message : '商店列表加载失败')
+        if (req !== reqRef.current) return
+        setError(e instanceof Error ? e.message : '商店列表加载失败')
       } finally {
-        if (current() && !quiet) {
+        if (req === reqRef.current) {
           setLoading(false)
           setLoadingMore(false)
         }
@@ -499,9 +459,6 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
   // 关键词 / 订阅源变化 → 回到第一页重拉
   useEffect(() => {
     void loadPage(1)
-    return () => {
-      reqRef.current++
-    }
   }, [client, sourceId, search, loadPage])
 
   // 「全部订阅源」无论有没有关键词都要问 GitHub：把核对过的条目累积进已知集合，
@@ -509,56 +466,30 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
   // GitHub 的仓库搜索只认仓库名/描述/README，照卡片上的名字搜它一句都匹配不上。
   // 请求失败不清空已知集合：本地命中照样能出现在结果里（匿名限流时尤其重要）。
   // 被订阅源开关关掉时这一档不参与聚合（单独选中「GitHub 发现」仍可看）。
-  const sideRequest = useRef(0)
-  const loadGithubSide = useCallback(
-    async ({ force = false, quiet = false } = {}) => {
-      const id = sideRequest.current + 1
-      sideRequest.current = id
-      const res = await discoverGithubSide(
-        { page: 1, search, proxy: githubProxy, token: githubToken, force },
-        quiet
-      )
-      if (id !== sideRequest.current || !res.ok) return
-      const fresh = rankDiscoveryPlugins(res.page.plugins, search)
-      setKnownGithub((prev) => {
-        const byKey = new Map(prev.map((plugin) => [discoveryRowKey(plugin), plugin]))
-        for (const plugin of fresh) byKey.set(discoveryRowKey(plugin), plugin)
-        return [...byKey.values()]
-      })
-    },
-    [search, githubProxy, githubToken, discoverGithubSide]
-  )
   useEffect(() => {
     if (!isAll || !client || !githubEnabled) {
       setKnownGithub([])
       return
     }
-    void loadGithubSide()
+    let alive = true
+    discoverGithubSide({
+      page: 1,
+      search,
+      proxy: githubProxy,
+      token: githubToken,
+      force: false
+    }).then((res) => {
+      if (!alive || !res.ok) return
+      const fresh = rankDiscoveryPlugins(res.page.plugins, search)
+      setKnownGithub((prev) => {
+        const seen = new Set(prev.map(discoveryRowKey))
+        return [...prev, ...fresh.filter((p) => !seen.has(discoveryRowKey(p)))]
+      })
+    })
     return () => {
-      sideRequest.current++
+      alive = false
     }
-  }, [isAll, client, githubEnabled, loadGithubSide])
-
-  useEffect(() => {
-    if (!active || !client || loading || loadingMore) return
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden' || installingRef.current) return
-      void loadPage(page, { quiet: true })
-      if (isAll && githubEnabled && !sideLoading) void loadGithubSide({ quiet: true })
-    }, UPDATE_CHECK_MS)
-    return () => window.clearInterval(timer)
-  }, [
-    active,
-    client,
-    loading,
-    loadingMore,
-    loadPage,
-    page,
-    isAll,
-    githubEnabled,
-    sideLoading,
-    loadGithubSide
-  ])
+  }, [isAll, search, client, githubEnabled, githubProxy, githubToken, discoverGithubSide])
 
   const sentinelRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -566,7 +497,7 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
     if (!el || !hasMore || loading || loadingMore) return
     const io = new IntersectionObserver(
       (es) => {
-        if (es.some((e) => e.isIntersecting)) void loadPage(page + 1, { append: true })
+        if (es.some((e) => e.isIntersecting)) void loadPage(page + 1, true)
       },
       { rootMargin: '0px 0px 200px 0px' }
     )
@@ -576,10 +507,8 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
 
   const doInstall = async (e: StoreExt) => {
     const api = useAuth.getState().client
-    if (!api || installingRef.current || !actionOf(e).installable) return
+    if (!api || installingId || !actionOf(e).installable) return
     const fromGithub = e.sourceKind === 'github'
-    const operation = e.hasUpdate ? '更新' : '安装'
-    installingRef.current = true
     setInstallingId(e.id)
     try {
       const result = await installFromRegistry(api, {
@@ -588,49 +517,22 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
         sourceUrl: fromGithub ? '' : e.sourceUrl || sourceUrl,
         githubProxy: fromGithub ? githubProxy : undefined
       })
-      if (!result.success || result.failed) {
-        throw new Error(result.results[0]?.error || result.message || `${operation}失败`)
-      }
-      if (useAuth.getState().client !== api) return
+      if (!result.success) throw new Error(result.results[0]?.error || '安装失败')
       if (fromGithub && e.githubRepoId != null) {
         // 装上的包里多半没有 download_url / updateUrl，这条记录是下次认出同源的唯一凭据
         await patchSettings({
           githubInstalls: {
-            ...useSettings.getState().settings.githubInstalls,
+            ...githubInstalls,
             [e.entryPath]: { repositoryId: e.githubRepoId, version: e.version }
           }
         })
       }
-      if (useAuth.getState().client !== api) return
-      const installedPlugin = result.results.find((item) => item.success)?.plugin
-      if (installedPlugin && e.hasUpdate) usePlugins.getState().applyUpdated(installedPlugin)
+      toast(`已安装「${e.name}」`, 'success')
       await usePlugins.getState().load()
-      if (useAuth.getState().client !== api) return
-      const plugin = usePlugins.getState().plugins.find((item) => item.entryPath === e.entryPath)
-      if (!plugin) throw new Error('服务端尚未返回已安装扩展')
-      if (e.hasUpdate && comparePluginVersions(e.version, plugin.version) === 1) {
-        throw new Error(`服务端仍在使用 v${plugin.version}`)
-      }
-      const next = entriesRef.current.map((row) =>
-        row.id === e.id
-          ? {
-              ...row,
-              installed: true,
-              installedVersion: plugin.version,
-              hasUpdate: comparePluginVersions(row.version, plugin.version) === 1
-            }
-          : row
-      )
-      entriesRef.current = next
-      setRegistryEntries(next)
-      usePluginUpdates.getState().clearUpdate(plugin.id)
-      toast(`已${operation}「${e.name}」 v${plugin.version}`, 'success')
+      await loadPage(1, false, true)
     } catch (err: unknown) {
-      if (useAuth.getState().client === api) {
-        toast(`${operation}失败`, 'error', err instanceof Error ? err.message : undefined)
-      }
+      toast('安装失败', 'error', err instanceof Error ? err.message : undefined)
     } finally {
-      installingRef.current = false
       setInstallingId(null)
     }
   }
@@ -652,6 +554,8 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
     update: e.hasUpdate ? e.version : undefined
   })
   const detail = entries.find((e) => e.id === detailId) ?? null
+  // 详情弹窗复用卡片那套动作口径（不兼容 > 冲突 > 更新 > 已装 > 安装），避免两处按钮行为分叉
+  const detailAction = detail ? actionOf(detail) : null
 
   /** 保存订阅源：URL 源整表 PUT（URL 变化即换源），GitHub 发现另写本地开关 + 服务端凭据 */
   const saveSources = async (
@@ -696,10 +600,7 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
     }
   }
 
-  const reload = () => {
-    void loadPage(1, { force: true })
-    if (isAll && githubEnabled) void loadGithubSide({ force: true })
-  }
+  const reload = () => void loadPage(1, false, true)
   const card = (e: StoreExt) => (
     <StoreCard
       key={e.id}
@@ -857,16 +758,23 @@ export function ExtensionsStore({ active, onBack }: { active: boolean; onBack: (
         </div>
       )}
 
-      {detail ? (
+      {detail && detailAction ? (
         <ExtDetailModal
           ext={toDetail(detail)}
           onClose={() => setDetailId(null)}
           actions={
-            <StoreAction
-              entry={detail}
-              busy={installingId === detail.id}
-              onInstall={(entry) => void doInstall(entry)}
-            />
+            detailAction.installable ? (
+              <button
+                className="ext-btn primary"
+                disabled={installingId === detail.id}
+                onClick={() => void doInstall(detail)}
+              >
+                <Icon name={detailAction.icon} />
+                {installingId === detail.id ? '安装中…' : detailAction.label}
+              </button>
+            ) : (
+              <span className="ext-badge">{detailAction.label}</span>
+            )
           }
         />
       ) : null}

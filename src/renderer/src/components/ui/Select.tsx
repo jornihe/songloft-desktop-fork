@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useCloseOnSurfaceChange } from '@/state/useSurfaceClose'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon'
@@ -47,24 +47,32 @@ export function Select<T extends number | string>({
 
   const cur = options.find((o) => o.value === value) ?? options[0]
 
-  // 依据触发器矩形定弹层位置：下方放不下且上方放得下时向上翻
-  const place = () => {
+  // 矩形与视口按缩放后的像素测量，portal 的 fixed 样式按布局像素设置。
+  const place = useCallback(() => {
     const b = btnRef.current?.getBoundingClientRect()
-    const p = popRef.current
-    if (!b || !p) return
-    const up = window.innerHeight - b.bottom - 8 < p.offsetHeight + 4 && b.top - 8 > p.offsetHeight
+    const popup = popRef.current
+    if (!b || !popup) return
+    const zoom = popup.currentCSSZoom
+    const { width, height } = popup.getBoundingClientRect()
+    const gap = 4 * zoom
+    const margin = 8
+    const below = window.innerHeight - b.bottom - margin - gap
+    const above = b.top - margin - gap
+    const top = height > below && above > below ? b.top - height - gap : b.bottom + gap
     setPos({
-      left: Math.max(8, Math.min(b.left, window.innerWidth - p.offsetWidth - 8)),
-      top: up ? b.top - p.offsetHeight - 4 : b.bottom + 4,
-      minWidth: b.width
+      left:
+        Math.max(margin, Math.min(b.left, window.innerWidth - Math.max(b.width, width) - margin)) /
+        zoom,
+      top: Math.max(margin, Math.min(top, window.innerHeight - height - margin)) / zoom,
+      minWidth: b.width / zoom
     })
-  }
+  }, [])
 
   useLayoutEffect(() => {
     if (open) place()
-  }, [open])
+  }, [open, place])
 
-  // 弹层 portal 到 .win，切面后不跟着隐藏 —— 主动收起
+  // 弹层 portal 到 body，切面后不跟着隐藏 —— 主动收起
   useCloseOnSurfaceChange(() => setOpen(false))
 
   useEffect(() => {
@@ -96,19 +104,35 @@ export function Select<T extends number | string>({
         setOpen(false)
       }
     }
-    // 任意滚动（内容区横滚、page-keep 纵滚、窗口滚）都收起：fixed 定位不跟随滚动容器
+    // 高倍率下按钮获得焦点也可能滚动窗口，重新定位才不会刚展开就被收起。
     const onScroll = (e: Event) => {
-      if (!popRef.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target
+      const button = btnRef.current
+      if (!button || !(target instanceof HTMLElement) || !target.contains(button)) return
+      const anchor = button.getBoundingClientRect()
+      const viewport = target.getBoundingClientRect()
+      if (
+        anchor.bottom <= Math.max(0, viewport.top) ||
+        anchor.top >= Math.min(window.innerHeight, viewport.bottom) ||
+        anchor.right <= Math.max(0, viewport.left) ||
+        anchor.left >= Math.min(window.innerWidth, viewport.right)
+      ) {
+        setOpen(false)
+      } else {
+        place()
+      }
     }
     window.addEventListener('mousedown', onDown)
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', place)
     return () => {
       window.removeEventListener('mousedown', onDown)
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', place)
     }
-  }, [open, hi, options, onChange])
+  }, [open, hi, options, onChange, place])
 
   const toggle = () => {
     if (!open)

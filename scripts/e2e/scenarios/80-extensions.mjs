@@ -52,14 +52,14 @@ export default {
     {
       /*
        * 社区源插件包里没有 updateUrl，管理页过去只认单插件检查接口，永远看不到更新；
-       * 现在注册表自带的 has_update 回填共享表，歌词补全那行应显示「可更新 v1.3.0」。
+       * 注册表的 has_update 回填共享表，歌词补全卡片应在「重装」位置显示「更新」。
        * 注册表是异步拉的，断言靠轮询等到它出现（不是靠前面的 manage 步骤顺带命中）。
        */
-      id: 'manage-update-badge',
-      title: '管理页显示订阅源扩展的更新徽标',
+      id: 'manage-update-action',
+      title: '管理卡片通过高亮更新按钮替换重装',
       timeoutMs: 15000,
-      probe: "window.__t.texts('.ext-row .ext-badge')",
-      expect: { probe: containsAll('可更新 v1.3.0') }
+      probe: "window.__t.texts('[data-extension-card=lyric-plus] .ext-card-foot button.update')",
+      expect: { probe: containsAll('更新') }
     },
     {
       /*
@@ -92,15 +92,14 @@ export default {
       expect: {
         storeCards: exactly(4),
         storeNames: containsAll('封面墙', '歌词补全', '豆瓣标签', '专辑墙'),
-        storeActions: containsAll('安装', '更新', '入口冲突')
+        storeActions: containsAll('安装', '已安装', '入口冲突')
       }
     },
     {
-      id: 'store-update-action',
-      title: '商店为找到新版的扩展提供高亮更新按钮',
-      run: '"OK"',
-      probe: "window.__t.texts('.ext-card button.update')",
-      expect: { probe: containsAll('更新') }
+      id: 'store-installed-state',
+      title: '商店维持已安装状态',
+      probe: "window.__t.vis('.ext-card button.update').length",
+      expect: { probe: exactly(0) }
     },
     {
       id: 'source-menu',

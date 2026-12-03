@@ -9,7 +9,7 @@
  * 巡检与 CI 都会把它阻断（见 lib/cdp.mjs），能确定的只有本机版本与底部按钮。
  */
 
-import { atLeast, containsAll, equals, exactly } from '../lib/assert.mjs'
+import { atLeast, containsAll, equals, exactly, isTrue } from '../lib/assert.mjs'
 
 export default {
   id: '70-settings',
@@ -97,6 +97,20 @@ export default {
       expect: {
         probe: containsAll('服务器版本', 'v2.13.1', '客户端版本', '日志等级', '调试')
       }
+    },
+    {
+      id: 'client-update-mode-options',
+      title: '客户端更新方式的三项在视口内都可以点击',
+      run: "window.__t.clickLabel('客户端更新方式')",
+      probe:
+        "(() => { const options = [...document.querySelectorAll('[role=listbox][aria-label=客户端更新方式] [role=option]')]; return options.map(o => o.querySelector('.sel-lb')?.textContent).join('|') === '仅检查更新|禁止更新|自动更新' && options.every(o => { const r = o.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('[role=option]') === o }) })()",
+      expect: { probe: isTrue() }
+    },
+    {
+      id: 'client-update-mode-close',
+      title: '关闭更新方式列表',
+      run: "window.__t.key('Escape')",
+      expect: { menus: exactly(0) }
     },
     {
       id: 'server-upgrade',
