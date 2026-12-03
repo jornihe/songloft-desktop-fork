@@ -25,10 +25,19 @@ import type { PendingClientUpdate } from '@shared/update'
 import { getGithubProxy, getHttpProxy } from '@/api/endpoints'
 
 import { requireClient } from './useAuth'
+import { useSettings } from './useSettings'
 import { toast } from './useToasts'
 
 /** 用户主动取消时主进程给的文案；它不是失败，别在界面上摆成红字 */
 const CANCELLED = '已取消下载'
+
+function updateError(error: unknown, fallback: string): string {
+  return error instanceof Error
+    ? error.message
+        .replace(/^Error invoking remote method '[^']*':\s*/i, '')
+        .replace(/^Error:\s*/i, '')
+    : fallback
+}
 
 interface ClientUpdateState {
   /** 最近一次检查的结果；null = 还没查过 */
@@ -58,7 +67,7 @@ interface ClientUpdateState {
   installing: boolean
 
   checkNow(): Promise<void>
-  download(): Promise<void>
+  download(options?: { promptInstall?: boolean }): Promise<void>
   cancel(): void
   revealFile(): Promise<void>
   /** 启动时拉一次「待安装记录」；没有或不可用就是 null（主进程会顺手清掉坏记录） */
@@ -102,6 +111,7 @@ export const useClientUpdate = create<ClientUpdateState>((set, get) => ({
   installing: false,
 
   async checkNow() {
+    if (get().checking || useSettings.getState().settings.updateMode === 'off') return
     set({ checking: true, error: null })
     try {
       const check = await window.songloft.app.checkClientUpdate(await readProxies())
@@ -112,14 +122,14 @@ export const useClientUpdate = create<ClientUpdateState>((set, get) => ({
         file: state.check && state.check.latestTag === check.latestTag ? state.file : null
       }))
     } catch (err) {
-      set({ error: err instanceof Error ? err.message : '检查更新失败' })
+      set({ error: updateError(err, '检查更新失败') })
     } finally {
       set({ checking: false })
     }
   },
 
-  async download() {
-    if (get().downloading) return
+  async download({ promptInstall = false } = {}) {
+    if (get().downloading || useSettings.getState().settings.updateMode === 'off') return
 
     const check = get().check
     const asset = check?.asset
@@ -143,10 +153,16 @@ export const useClientUpdate = create<ClientUpdateState>((set, get) => ({
         version: check?.latestTag ?? '',
         asset
       })
+      if (useSettings.getState().settings.updateMode === 'off') return
       set({ file })
-      toast('安装包已下载', 'success', '可以立即更新，下次启动时也会再提示')
+      if (promptInstall && useSettings.getState().settings.updateMode === 'download') {
+        await get().loadPending()
+        toast('新版本已下载', 'success', '请选择立即安装或稍后再说')
+      } else {
+        toast('安装包已下载', 'success', '可以立即更新，下次启动时也会再提示')
+      }
     } catch (err) {
-      const message = err instanceof Error ? err.message : '下载失败'
+      const message = updateError(err, '下载失败')
       // 取消是用户自己按的，不该在界面上留一条红字
       set({ downloadError: message === CANCELLED ? null : message })
     } finally {
@@ -168,7 +184,8 @@ export const useClientUpdate = create<ClientUpdateState>((set, get) => ({
 
   async loadPending() {
     try {
-      set({ pending: await window.songloft.app.pendingClientUpdate() })
+      const pending = await window.songloft.app.pendingClientUpdate()
+      if (useSettings.getState().settings.updateMode !== 'off') set({ pending })
     } catch {
       // 启动时的辅助提示：读不到就当没有，绝不因为它冒错
     }

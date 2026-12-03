@@ -63,7 +63,7 @@ import { subscribeRemotePlayback, useRemotePlayback } from './state/remotePlayba
 import { createMcpActions } from './state/mcp-actions'
 import { installMediaCommands } from './state/media-commands'
 import { songInfoOf, useSongInfo } from './state/song-info'
-import { requireClient, useAuth } from './state/useAuth'
+import { useAuth } from './state/useAuth'
 import { installClientUpdateProgress, useClientUpdate } from './state/useClientUpdate'
 import { restoreLocalQueue, setLocalFileFavorite } from './state/useLocalFiles'
 import { usePlaylistCreate } from './state/usePlaylistCreate'
@@ -141,8 +141,7 @@ const PROTO_MODES: PlayMode[] = ['random', 'loop', 'single']
 /**
  * 启动时悄悄查一次**客户端**更新（「客户端更新方式」控制它）。
  *
- * 为什么只查一次、只在启动时查：一个版本能用很久，更密的轮询除了给 GitHub 刷请求
- * （它还有频率限制）没有别的作用；真想主动看，设置里那颗「检查更新」会明说。
+ * 仅检查在启动时提示。自动更新在运行期间也定期检查，下载后复用待安装弹窗。
  *
  * **服务端不在这一条里**：服务端的升级要在服务器上动手，归连着服务器的人管 ——
  * 客户端不替他盯，设置里那颗「检查更新」就是给他用的。
@@ -154,28 +153,32 @@ async function checkUpdatesInBackground(): Promise<void> {
   const { updateMode } = useSettings.getState().settings
   // 关闭更新：连代理都不读（那一趟也要请求后端）
   if (updateMode === 'off') return
-  const client = requireClient()
+  const client = useAuth.getState().client
 
   // 代理拿不到（后端不可达）就直连；客户端更新不该被后端可达性牵连
-  const [githubProxy, httpProxy] = await Promise.all([
-    getGithubProxy(client).catch(() => ''),
-    getHttpProxy(client).catch(() => '')
-  ])
+  const [githubProxy, httpProxy] = client
+    ? await Promise.all([
+        getGithubProxy(client).catch(() => ''),
+        getHttpProxy(client).catch(() => '')
+      ])
+    : ['', '']
+  if (useSettings.getState().settings.updateMode !== updateMode) return
   const [release, info] = await Promise.all([
     window.songloft.app.checkClientUpdate({ githubProxy, httpProxy }).catch(() => null),
     window.songloft.app.info().catch(() => null)
   ])
 
   const plan = planBackgroundUpdate(updateMode, release?.latestTag, info?.version)
-  if (!release || plan === 'skip') return
+  if (!release || plan === 'skip' || useSettings.getState().settings.updateMode !== updateMode)
+    return
 
-  if (plan === 'download') {
-    /*
-     * 自动下载：借 useClientUpdate 那条现成的链路 —— 进度、同版本去重、待安装记录都在
-     * 那一侧，它自己会在下完时 toast，这里不再多嘴。
-     */
+  if (plan === 'download' && release.asset) {
+    const current = useClientUpdate.getState()
+    if (current.pending?.version === release.latestTag) return
+    if (current.check?.latestTag === release.latestTag && current.file) return
+    if (current.downloading) return
     useClientUpdate.setState({ check: release })
-    await useClientUpdate.getState().download()
+    await useClientUpdate.getState().download({ promptInstall: true })
     return
   }
   pushToast(
@@ -241,15 +244,6 @@ export function App() {
       }),
     []
   )
-
-  /*
-   * 上次下载好的安装包：问一次主进程「还在不在、还能不能装」。这条记录跨重启存在，
-   * 且**与登录态无关** —— 放在这里是为了让免登录（只听本地文件）那一趟也提示。
-   * 主进程读的时候会顺手清掉不可用的记录（文件被删 / 已升级），拿到的就是能装的那一份。
-   */
-  useEffect(() => {
-    void useClientUpdate.getState().loadPending()
-  }, [])
 
   const surface = useUi((state) => state.surface)
   const windowForm = useUi((state) => state.windowForm)
@@ -462,18 +456,32 @@ export function App() {
     return () => window.clearTimeout(timer)
   }, [restorable, settingsReady])
 
-  /*
-   * 启动时按「客户端更新方式」查一次更新（与旧版同一口径：只在登录后、设置就位时跑一次）。
-   * ★ 只在登录后：代理与版本比较都依赖服务端那侧，免登录时也没有可查的会话。
-   * ★ ref 防重入：设置与会话两条异步线谁后到都只跑一次，StrictMode 双挂载也安全。
-   * ★ 失败一律吞掉（见 checkUpdatesInBackground 的注释）—— 后台动作不冒错。
-   */
-  const updateCheckedRef = useRef(false)
+  const updateMode = useSettings((s) => s.settings.updateMode)
   useEffect(() => {
-    if (!settingsReady || authStatus !== 'authenticated' || updateCheckedRef.current) return
-    updateCheckedRef.current = true
-    void checkUpdatesInBackground().catch(() => undefined)
-  }, [settingsReady, authStatus])
+    if (!settingsReady || !authReady) return
+    const updater = useClientUpdate.getState()
+    if (updateMode === 'off') {
+      updater.dismissPending()
+      return
+    }
+    let running = true
+    void updater.loadPending().then(() => {
+      if (running) void checkUpdatesInBackground().catch(() => undefined)
+    })
+    const timer =
+      updateMode === 'download'
+        ? window.setInterval(
+            () => {
+              void checkUpdatesInBackground().catch(() => undefined)
+            },
+            60 * 60 * 1000
+          )
+        : undefined
+    return () => {
+      running = false
+      window.clearInterval(timer)
+    }
+  }, [settingsReady, authReady, updateMode])
 
   // 登录页是一个目的地（侧栏「连接服务器」/ 设置「切换账号」/ 退出登录都会走进来）：
   // status 压成 unauthenticated 且 guest 放下（见 useAuth.openLogin / logout）时整屏浮出，
@@ -1197,7 +1205,7 @@ export function App() {
       {/* 全局「新建歌单」弹窗（侧栏加号 / 首页入口触发） */}
       {windowForm !== 'mini' ? <PlaylistCreateHost onOpenPlaylist={openPlaylist} /> : null}
       {/* 上次下载好的安装包：启动时问一句要不要装。迷你形态不挂（整窗 320px，弹窗会盖满） */}
-      {windowForm !== 'mini' ? <PendingUpdateModal /> : null}
+      {windowForm !== 'mini' && updateMode !== 'off' ? <PendingUpdateModal /> : null}
     </ArtistAvatarProvider>
   )
 }

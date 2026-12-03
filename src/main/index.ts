@@ -749,6 +749,7 @@ function registerIpcHandlers(): void {
       )
     }
     const next = store.patchSettings(patch)
+    if (has(patch, 'updateMode') && next.updateMode === 'off') cancelClientUpdate()
     if (has(patch, 'allowInsecureTls')) {
       applyTlsPolicy(next.allowInsecureTls)
     }
@@ -979,9 +980,13 @@ function registerIpcHandlers(): void {
     appImage: Boolean(process.env.APPIMAGE),
     packaged: app.isPackaged
   }))
-  handle(IPC.clientUpdateCheck, (_event, proxies?: ClientUpdateProxies) =>
-    checkClientUpdate(proxies)
-  )
+  function assertClientUpdatesEnabled(): void {
+    if (store.getSettings().updateMode === 'off') throw new Error('客户端更新已禁止')
+  }
+  handle(IPC.clientUpdateCheck, (_event, proxies?: ClientUpdateProxies) => {
+    assertClientUpdatesEnabled()
+    return checkClientUpdate(proxies)
+  })
   /*
    * 安装包下载。进度发回**发起下载的那个窗口**（`event.sender`）而不是 sendToRenderer：
    * 这条流只属于它，发广播会让迷你窗也收到一份没人看的进度。
@@ -997,6 +1002,7 @@ function registerIpcHandlers(): void {
    * 的 `.part` 报给清理，避免多窗口下第二次下载刚起就被顺手删掉。
    */
   handle(IPC.clientUpdateDownload, async (event, request: ClientUpdateDownloadRequest) => {
+    assertClientUpdatesEnabled()
     const known = request.version ? store.getDownloadedUpdate(request.version) : null
     if (known && (await downloadedFileIntact(known))) {
       reuseDownloadedUpdate(known)
@@ -1028,7 +1034,9 @@ function registerIpcHandlers(): void {
    * 待安装记录：读的时候主进程会顺手校验（文件还在、大小没变、版本仍更新），不可用的
    * 记录当场清掉。渲染层拿到的就是「真能装的那一份」，界面不必再判断一遍。
    */
-  handle(IPC.clientUpdatePending, () => readPendingUpdate(store))
+  handle(IPC.clientUpdatePending, () =>
+    store.getSettings().updateMode === 'off' ? null : readPendingUpdate(store)
+  )
   /*
    * 「立即更新 / 立即安装」：拉起安装器 → 回包 → 退出应用。
    *
@@ -1037,6 +1045,7 @@ function registerIpcHandlers(): void {
    *   弹红字 —— 而它其实已经成功了。
    */
   handle(IPC.clientUpdatePendingInstall, async () => {
+    assertClientUpdatesEnabled()
     await acceptPendingUpdate(store)
     setTimeout(() => app.quit(), 300)
   })

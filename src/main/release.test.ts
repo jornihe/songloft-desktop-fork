@@ -15,7 +15,17 @@ vi.mock('electron', () => ({
   session: {}
 }))
 
-import { releaseAssets } from './release'
+vi.mock('./net-path', () => ({
+  getStream: vi.fn(),
+  noteProxyFallback: vi.fn(),
+  readText: vi.fn(),
+  routesFor: () => [{ prefix: '', proxyRules: '' }]
+}))
+vi.mock('./proxy', () => ({ planProxies: async () => ({}) }))
+
+import { getStream, readText } from './net-path'
+import { checkClientUpdate, releaseAssets } from './release'
+import { REPO_RELEASES_URL, REPO_SLUG } from '@shared/links'
 
 describe('releaseAssets', () => {
   it('只收「有名字 + 有下载地址」的项，size 缺省按 0', () => {
@@ -50,5 +60,51 @@ describe('releaseAssets', () => {
     })
 
     expect(assets.map((asset) => asset.name)).toEqual(names)
+  })
+})
+
+describe('checkClientUpdate', () => {
+  it('uses the official release page and its assets when the GitHub API is rate limited', async () => {
+    const request = { abort: vi.fn() }
+    const tag = 'v9.8.7'
+    const filenames = [
+      'Songloft-Desktop-9.8.7-windows-x64.exe',
+      'Songloft-Desktop-9.8.7-windows-arm64.exe',
+      'Songloft-Desktop-9.8.7-macos-arm64.dmg',
+      'Songloft-Desktop-9.8.7-macos-x64.dmg',
+      'Songloft-Desktop-9.8.7-linux-x64.deb',
+      'Songloft-Desktop-9.8.7-linux-x64.AppImage'
+    ]
+    vi.mocked(getStream).mockImplementation(
+      async (url) =>
+        ({
+          request,
+          response: { statusCode: url.startsWith('https://api.github.com/') ? 403 : 200 }
+        }) as unknown as Awaited<ReturnType<typeof getStream>>
+    )
+    vi.mocked(readText)
+      .mockResolvedValueOnce('rate limited')
+      .mockResolvedValueOnce(`<meta property="og:url" content="/${REPO_SLUG}/releases/tag/${tag}">`)
+      .mockResolvedValueOnce(
+        filenames
+          .map((name) => `<a href="/${REPO_SLUG}/releases/download/${tag}/${name}">下载</a>`)
+          .join('\n')
+      )
+
+    const [check, sameCheck] = await Promise.all([checkClientUpdate(), checkClientUpdate()])
+    expect(sameCheck).toBe(check)
+    expect(check.latestTag).toBe(tag)
+    expect(check.latestUrl).toBe(`${REPO_RELEASES_URL}/tag/${tag}`)
+    const platforms: Record<string, string> = { win32: 'windows', darwin: 'macos', linux: 'linux' }
+    const extensions: Record<string, string> = {
+      win32: 'exe',
+      darwin: 'dmg',
+      linux: process.env.APPIMAGE ? 'AppImage' : 'deb'
+    }
+    const expected = `Songloft-Desktop-9.8.7-${platforms[process.platform]}-${process.arch}.${extensions[process.platform]}`
+    expect(check.asset?.name ?? null).toBe(filenames.includes(expected) ? expected : null)
+    expect(getStream).toHaveBeenCalledTimes(3)
+    expect(await checkClientUpdate()).toBe(check)
+    expect(getStream).toHaveBeenCalledTimes(3)
   })
 })

@@ -1832,6 +1832,15 @@
     background: var(--color-accent-soft);
     color: var(--color-accent-strong);
   }
+  .ext-btn.update,
+  .ext-btn.update:hover:not(:disabled) {
+    @apply bg-accent text-white dark:text-surface;
+    border-color: transparent;
+    font-weight: 600;
+  }
+  .ext-btn.update:hover:not(:disabled) {
+    background: var(--color-accent-strong);
+  }
   /* 危险操作（覆盖安装）：红描边红字，hover 才上底 */
   .ext-btn.danger {
     border-color: rgba(200, 98, 92, 0.45);

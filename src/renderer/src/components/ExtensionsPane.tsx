@@ -270,7 +270,7 @@ export function ExtensionsPane({
   return (
     <div className="flex min-w-0 flex-col" data-pane="extensions">
       {view === 'store' ? (
-        <ExtensionsStore onBack={() => show('manage')} />
+        <ExtensionsStore active={active} onBack={() => show('manage')} />
       ) : (
         <ExtensionsManage
           exts={exts}

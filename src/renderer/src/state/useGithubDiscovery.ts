@@ -19,10 +19,12 @@ export function useGithubDiscovery() {
   const reqRef = useRef(0)
 
   const discover = useCallback(
-    async (request: GithubDiscoveryRequest): Promise<GithubDiscoveryResult> => {
+    async (request: GithubDiscoveryRequest, quiet = false): Promise<GithubDiscoveryResult> => {
       const id = ++reqRef.current
-      setLoading(true)
-      setFailure(null)
+      if (!quiet) {
+        setLoading(true)
+        setFailure(null)
+      }
       let result: GithubDiscoveryResult
       try {
         result = await window.songloft.github.discover(request)
@@ -31,7 +33,7 @@ export function useGithubDiscovery() {
       }
       if (id === reqRef.current) {
         setLoading(false)
-        if (!result.ok) setFailure(result.reason)
+        if (result.ok || !quiet) setFailure(result.ok ? null : result.reason)
       }
       return result
     },

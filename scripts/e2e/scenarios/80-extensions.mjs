@@ -92,15 +92,15 @@ export default {
       expect: {
         storeCards: exactly(4),
         storeNames: containsAll('封面墙', '歌词补全', '豆瓣标签', '专辑墙'),
-        storeActions: containsAll('安装', '已安装', '入口冲突')
+        storeActions: containsAll('安装', '更新', '入口冲突')
       }
     },
     {
-      id: 'store-readonly-for-installed',
-      title: '商店只显示已安装状态，管理动作留在扩展页',
+      id: 'store-update-action',
+      title: '商店为找到新版的扩展提供高亮更新按钮',
       run: '"OK"',
-      probe: "window.__t.texts('.ext-card button').filter(s => /卸载|重装|更新/.test(s)).length",
-      expect: { probe: exactly(0) }
+      probe: "window.__t.texts('.ext-card button.update')",
+      expect: { probe: containsAll('更新') }
     },
     {
       id: 'source-menu',

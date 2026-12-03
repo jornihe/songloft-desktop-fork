@@ -417,8 +417,8 @@ const LOSSY_FORMATS = new Set(['mp3', 'm4a', 'ogg'])
  */
 const UPDATE_MODE_OPTS = [
   { value: 0, label: '仅检查更新', desc: '启动时查一次，有新版本才提示' },
-  { value: 1, label: '关闭更新', desc: '启动时不检查客户端更新，也不自动下载' },
-  { value: 2, label: '自动下载更新', desc: '检查到新版本后自动把安装包下到本机' }
+  { value: 1, label: '禁止更新', desc: '暂停客户端的检查、下载和安装提示' },
+  { value: 2, label: '自动更新', desc: '自动检查并下载新版，下载完成后提示安装' }
 ] as const satisfies readonly SelectOption[]
 const LOG_LEVEL_OPTS = [
   { value: 0, label: '警告' },
@@ -711,6 +711,7 @@ function ClientUpdateModal({
   }, [onClose])
 
   const newer = check !== null && isNewerVersion(check.latestTag, currentVersion)
+  const aheadOfRelease = check !== null && isNewerVersion(currentVersion, check.latestTag)
   const released = formatDate(check?.publishedAt)
   const asset = check?.asset ?? null
   const percent =
@@ -748,7 +749,7 @@ function ClientUpdateModal({
         <div className="mb-2.5 flex flex-col">
           <StatRow label="当前版本" value={formatVersion(currentVersion)} />
           {check?.latestTag ? (
-            <StatRow label="最新版本" value={formatVersion(check.latestTag)} />
+            <StatRow label="最新正式发布" value={formatVersion(check.latestTag)} />
           ) : null}
           {released ? <StatRow label="发布时间" value={released} /> : null}
           {/* 安装包这一行只有在「挑到了本机那份」时才摆：挑不到时说「有 XXX MB」只会误导 */}
@@ -789,7 +790,9 @@ function ClientUpdateModal({
                     : `有新版本 ${formatVersion(check?.latestTag ?? '')}，但这次的发布里没有本机可用的安装包，到发布页看`
                   : check && !check.latestTag
                     ? '此仓库暂无正式发布的安装包。'
-                    : '已经是最新版本')}
+                    : aheadOfRelease
+                      ? '当前客户端版本高于 GitHub 最新正式发布。'
+                      : '已经是最新版本')}
           </span>
         </div>
         {downloading ? (
@@ -829,9 +832,14 @@ function ClientUpdateModal({
           </>
         ) : null}
         <div className="sd-f">
-          {/* 检查失败时也给这条路：网络能到发布页而查不到 API 是常见情形（代理只挑了 API） */}
+          {error && !checking ? (
+            <button className="lib-primary" onClick={() => void checkNow()}>
+              <Icon name="i-refresh" className="h-3 w-3" />
+              重试
+            </button>
+          ) : null}
           <button
-            className={canDownload ? 'btn-soft' : 'lib-primary'}
+            className={canDownload || error ? 'btn-soft' : 'lib-primary'}
             onClick={() =>
               void window.songloft.shell.openExternal(check?.latestUrl || REPO_RELEASES_URL)
             }
@@ -3527,16 +3535,16 @@ export function SettingsPane({
                 <Row title="客户端版本" sub="更新来源 · jornihe/songloft-desktop-fork">
                   <div className="sr-ctl">
                     <span className="sr-val">{appInfo ? formatVersion(appInfo.version) : '—'}</span>
-                    {/* 主操作只留给服务端那一行（与旧版一致）：客户端更新是次要入口 */}
-                    <button className="btn-soft sm" onClick={() => setClientUpdateOpen(true)}>
+                    <button
+                      className="lib-primary sm"
+                      disabled={settings.updateMode === 1}
+                      onClick={() => setClientUpdateOpen(true)}
+                    >
                       检查更新
                     </button>
                   </div>
                 </Row>
-                <Row
-                  title="客户端更新方式"
-                  sub="关闭更新 = 不再联网检查；自动下载 = 后台下好，退出时安装"
-                >
+                <Row title="客户端更新方式" sub="自动更新会在后台下载新版，下载完成后提示安装">
                   <div className="sr-ctl">
                     <Select
                       label="客户端更新方式"
