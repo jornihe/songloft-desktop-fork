@@ -2178,7 +2178,7 @@ export function SettingsPane({
       <div id="page-settings" className="set-page relative flex min-h-0 flex-1">
         <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-label [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-150 [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-ui [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 w-[124px]">
           <nav
-            className="mt-1 flex min-h-0 flex-1 flex-col items-stretch gap-0.5 overflow-y-auto [scrollbar-width:thin] [&>.n]:shrink-0"
+            className="lib-outer mt-1 flex min-h-0 flex-1 flex-col items-stretch gap-0.5 overflow-y-auto [&>.n]:shrink-0"
             aria-label="设置分区"
           >
             {NAV.map((n) => (
