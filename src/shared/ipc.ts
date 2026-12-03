@@ -96,6 +96,7 @@ export const IPC = {
    *   查询失败返回 null（「确认没有」的结果也会被缓存，重复查询不再发请求）。
    */
   remoteMetaQuery: 'metadata:remote-query',
+  neteaseLyrics: 'metadata:netease-lyrics',
   /** 本机磁盘缓存（Chromium 的 HTTP 缓存）占用。服务端缓存那套走 HTTP 接口，这个是本机自己的 */
   localCacheStats: 'cache:stats',
   /** 清掉本机磁盘缓存，返回清理后的占用 */

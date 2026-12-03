@@ -57,7 +57,7 @@ import {
   setLocalFilesNotifier,
   takePendingPaths
 } from './local-files'
-import { queryRemoteMeta, readLocalMetadata } from './local-metadata'
+import { queryNeteaseLyrics, queryRemoteMeta, readLocalMetadata } from './local-metadata'
 import { installHlsRelayProtocol } from './hls-relay'
 import { registerMediaSchemes, installLocalFileProtocol } from './media-protocol'
 import { registerMediaKeys } from './media-keys'
@@ -960,6 +960,7 @@ function registerIpcHandlers(): void {
   )
   // 服务器歌曲的远程补全（iTunes / LRCLIB；查询键校验见 main/local-metadata）
   handle(IPC.remoteMetaQuery, (_event, request: RemoteMetaRequest) => queryRemoteMeta(request))
+  handle(IPC.neteaseLyrics, (_event, trackId: number) => queryNeteaseLyrics(trackId))
   handle(IPC.localCacheStats, () => readLocalCache())
   handle(IPC.localCacheClear, () => clearLocalCache())
   /*

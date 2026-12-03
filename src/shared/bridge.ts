@@ -39,6 +39,7 @@ import type { CastAction, CastRequest, DlnaDevice, DlnaStatus } from './dlna'
 import type { GithubDiscoveryRequest, GithubDiscoveryResult } from './github-discovery'
 import type { RenderCacheRequest } from './render-cache'
 import type { PendingClientUpdate } from './update'
+import type { LyricPayload } from './types'
 
 export type { StoredCredentials }
 
@@ -212,6 +213,7 @@ export interface SongloftBridge {
    * iTunes / LRCLIB + 落盘缓存）—— 本地文件与服务器歌曲查同一个键时共享缓存。
    */
   metadata: {
+    neteaseLyrics(trackId: number): Promise<LyricPayload | null>
     /**
      * 按给定查询键去公共接口补元数据（iTunes / LRCLIB）。
      *

@@ -18,6 +18,7 @@ import { app, net } from 'electron'
 import { parseFile, type IAudioMetadata, type ILyricsTag } from 'music-metadata'
 
 import type { RemoteMetaRequest } from '@shared/ipc'
+import type { LyricPayload } from '@shared/types'
 import {
   isAudioFile,
   isMissingTag,
@@ -131,6 +132,7 @@ async function getJson<T>(
 ): Promise<T | null> {
   try {
     const response = await net.fetch(url, {
+      credentials: 'omit',
       signal: AbortSignal.timeout(ONLINE_TIMEOUT),
       headers: {
         Accept: 'application/json',
@@ -145,6 +147,29 @@ async function getJson<T>(
   } catch {
     // 离线 / 限流 / 解析失败：一律当作「这次补不到」，本地值原样保留
     return null
+  }
+}
+
+export async function queryNeteaseLyrics(trackId: number): Promise<LyricPayload | null> {
+  if (!Number.isSafeInteger(trackId) || trackId <= 0) return null
+  const params = new URLSearchParams({ id: String(trackId), lv: '-1', tv: '-1', rv: '-1' })
+  const response = await getJson<{
+    code?: number
+    nolyric?: boolean
+    lrc?: { lyric?: string }
+    tlyric?: { lyric?: string }
+    romalrc?: { lyric?: string }
+  }>(`https://music.163.com/api/song/lyric?${params}`, { Referer: 'https://music.163.com/' })
+  if (response?.code !== 200) return null
+  const read = (text: unknown) =>
+    typeof text === 'string' && text.length <= LYRIC_LIMIT ? text.trim() : ''
+  const lyric = read(response.lrc?.lyric) || (response.nolyric ? '纯音乐，请欣赏' : '')
+  if (!lyric) return null
+  return {
+    lyric,
+    tlyric: read(response.tlyric?.lyric),
+    rlyric: read(response.romalrc?.lyric),
+    lxlyric: ''
   }
 }
 

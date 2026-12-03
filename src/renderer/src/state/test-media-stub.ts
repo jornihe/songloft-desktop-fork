@@ -129,7 +129,10 @@ export function installMediaStubs(trayUpdate: (snapshot: unknown) => Promise<voi
     setTimeout: (fn: () => void, ms?: number) => globalThis.setTimeout(fn, ms),
     clearTimeout: (handle: number) => globalThis.clearTimeout(handle),
     location: { hash: '' },
-    songloft: { tray: { update: trayUpdate } }
+    songloft: {
+      metadata: { neteaseLyrics: async () => null, remote: async () => null },
+      tray: { update: trayUpdate }
+    }
   })
 
   return { media, trayUpdate }

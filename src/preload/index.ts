@@ -133,6 +133,7 @@ const bridge: SongloftBridge = {
       ipcRenderer.invoke(IPC.localFilesMetadata, path, force) as Promise<LocalMeta | null>
   },
   metadata: {
+    neteaseLyrics: (trackId) => ipcRenderer.invoke(IPC.neteaseLyrics, trackId),
     remote: (request: RemoteMetaRequest) =>
       ipcRenderer.invoke(IPC.remoteMetaQuery, request) as Promise<OnlineMeta | null>
   },

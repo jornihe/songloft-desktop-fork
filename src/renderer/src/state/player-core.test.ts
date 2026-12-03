@@ -2,6 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { StoreApi, UseBoundStore } from 'zustand'
 
 import { getLyric, reportPlayed } from '@/api/endpoints'
+import { ApiError } from '@/api/client'
 import type { Song } from '@shared/types'
 
 import type { PlayerState } from './player-core'
@@ -307,6 +308,57 @@ describe('起播：地址与状态落到媒体元素上', () => {
 
     expect(media.src).toBe('http://srv/api/v1/songs/2/play?access_token=tk')
     expect(playerCore.getState().currentSong()?.id).toBe(2)
+  })
+
+  it('漫游曲目缺少服务端歌词时用网易云原曲 ID 查歌词和翻译', async () => {
+    vi.mocked(getLyric).mockRejectedValueOnce(
+      new ApiError('not found', 404, '/songs/81/lyric', null)
+    )
+    const source = vi.spyOn(window.songloft.metadata, 'neteaseLyrics').mockResolvedValueOnce({
+      lyric: '[00:01.00]First line',
+      tlyric: '[00:01.00]第一行',
+      rlyric: '',
+      lxlyric: ''
+    })
+    const track = song(81, {
+      plugin_entry_path: 'daily-recommendation',
+      source_data: JSON.stringify({ id: 19531816 })
+    })
+    await playerCore.getState().playSongs([track], 0, { type: 'roam', key: 'daily-recommendation' })
+    await flush()
+    expect(source).toHaveBeenCalledWith(19531816)
+    expect(playerCore.getState().lyrics.lines[0]).toMatchObject({
+      text: 'First line',
+      translation: '第一行'
+    })
+    expect(playerCore.getState().lyricFailed).toBe(false)
+    source.mockRestore()
+  })
+
+  it('其他网络歌曲的歌词回退到桌面端在线曲目匹配', async () => {
+    vi.mocked(getLyric).mockRejectedValueOnce(
+      new ApiError('not found', 404, '/songs/82/lyric', null)
+    )
+    const online = vi.spyOn(window.songloft.metadata, 'remote').mockResolvedValueOnce({
+      title: null,
+      artist: null,
+      album: null,
+      artworkUrl: null,
+      lyrics: '[00:02.00]在线歌词'
+    })
+    await playerCore
+      .getState()
+      .playSongs([song(82, { title: '测试歌曲', artist: '测试艺术家' })], 0, null)
+    await flush()
+    expect(online).toHaveBeenCalledWith(
+      expect.objectContaining({
+        onlyLyrics: true,
+        query: expect.objectContaining({ title: '测试歌曲', artist: '测试艺术家' })
+      })
+    )
+    expect(playerCore.getState().lyrics.lines[0]?.text).toBe('在线歌词')
+    expect(playerCore.getState().lyricFailed).toBe(false)
+    online.mockRestore()
   })
 })
 

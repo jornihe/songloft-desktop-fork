@@ -63,10 +63,12 @@ import { create } from 'zustand'
 import { SESSION_QUEUE_LIMIT, type AppSettings } from '@shared/ipc'
 import type { PlayMode, PlaybackContext, Song } from '@shared/types'
 import { getLyric, getSong, reportPlayed } from '@/api/endpoints'
+import { ApiError } from '@/api/client'
+import { neteaseSongId } from '@/api/netease'
 import { rememberLocalPath } from '@shared/local-file'
 import { fetchCoverAccentFor } from '@/lib/accent'
 import { parseLyrics, type ParsedLyric } from '@shared/lyric'
-import { filled, mergeMetadata, songCoverUrl } from '@shared/metadata'
+import { filled, mergeMetadata, metaQueryFromSong, songCoverUrl } from '@shared/metadata'
 import { buildCoverUrl, buildSongUrl, prefetchSongPath } from '@/lib/url'
 import { displayArtist } from '@/lib/format'
 import {
@@ -324,7 +326,10 @@ function parseLocalLyric(text: string, key: string): ParsedLyric {
   return parsed
 }
 
-async function loadLyrics(song: Song): Promise<{ parsed: ParsedLyric; failed: boolean }> {
+async function loadLyrics(
+  song: Song,
+  force = false
+): Promise<{ parsed: ParsedLyric; failed: boolean }> {
   const key = lyricCacheKey(song)
   const cached = lyricCache.get(key)
   if (cached) return { parsed: cached, failed: false }
@@ -354,7 +359,8 @@ async function loadLyrics(song: Song): Promise<{ parsed: ParsedLyric; failed: bo
   // 免登录（只听本地文件）时拿不到 client 就不问，而不是让 requireClient 抛
   const client = useAuth.getState().client
 
-  if (client && (filled(song.lyric_url) || song.type === 'local')) {
+  let failed = false
+  if (client && (filled(song.lyric_url) || song.type === 'local' || song.type === 'remote')) {
     try {
       const payload = await getLyric(client, song.id)
       const parsed = parseLyrics({
@@ -368,14 +374,32 @@ async function loadLyrics(song: Song): Promise<{ parsed: ParsedLyric; failed: bo
         return { parsed, failed: false }
       }
       // 服务器这首确实没词 → 落到下面的本地文本兜底
-    } catch {
-      // 后端挂了 / 这一首没有：有本地文本就用它；连它也没有才算失败（界面有「重试」）
-      if (!localText) return { parsed: EMPTY_LYRIC, failed: true }
+    } catch (error) {
+      // 歌词端点用 404 表示尚无结果，网络歌曲可继续从音源补齐。
+      failed = !(error instanceof ApiError && error.status === 404)
     }
   }
 
   if (localText) return { parsed: parseLocalLyric(localText, key), failed: false }
-  return { parsed: EMPTY_LYRIC, failed: false }
+  if (song.type === 'remote') {
+    const id = neteaseSongId(song)
+    if (id !== undefined) {
+      const payload = await window.songloft.metadata.neteaseLyrics(id).catch(() => null)
+      const parsed = payload && parseLyrics(payload)
+      if (parsed && parsed.lines.length > 0) {
+        lyricCache.set(key, parsed)
+        return { parsed, failed: false }
+      }
+    }
+    const query = metaQueryFromSong(song)
+    if (query) {
+      const result = await window.songloft.metadata
+        .remote({ query, onlyLyrics: true, force })
+        .catch(() => null)
+      if (result?.lyrics) return { parsed: parseLocalLyric(result.lyrics, key), failed: false }
+    }
+  }
+  return { parsed: EMPTY_LYRIC, failed }
 }
 
 /* ─────────────────────── 最近播放（本地）─────────────────────── */
@@ -1402,7 +1426,7 @@ export const playerCore = create<PlayerState>((set, get) => {
       // 否则后端刚补齐歌词也拿不到（失败态下缓存里虽然没有，但重试前成功过一次的情况需要它）
       lyricCache.delete(lyricCacheKey(song))
       set({ lyricsLoading: true, lyricFailed: false })
-      const { parsed, failed } = await loadLyrics(song)
+      const { parsed, failed } = await loadLyrics(song, true)
       // 期间用户可能已经切歌，回来的结果不能再往界面上贴
       if (get().currentSong()?.id !== song.id) return
       set({ lyrics: parsed, lyricsLoading: false, lyricFailed: failed })
