@@ -86,6 +86,12 @@ const LYRIC_FADE_STYLE: CSSProperties = {
   maskImage: `linear-gradient(to bottom, transparent 0, #000 ${LYRIC_FADE_PX}px, #000 calc(100% - ${LYRIC_FADE_PX}px), transparent 100%)`
 }
 
+const LYRIC_TEXT = '[data-lyr-text]'
+
+function lyricTextAt(container: HTMLElement | null, index: number) {
+  return container?.querySelector<HTMLElement>(`[data-lyr="${index}"] ${LYRIC_TEXT}`) ?? null
+}
+
 /**
  * 形态三：大屏播放（原稿 #s-big 的 .win.bigscreen）
  * 原稿 script 行为：播放模式轮换（随机→列表循环→单曲循环）、
@@ -176,7 +182,6 @@ export function BigScreen({
   const reloadLyrics = usePlayer((s) => s.reloadLyrics)
   const lyricLines = lyrics.lines
   const hasTimeline = lyrics.synced && lyricLines.length > 0
-  const followLyrics = hasTimeline && lyricLines.length > 1
   /*
    * 手动检索歌词的弹窗：歌词区占位处「手动搜索歌词」打开它。
    * ★ 取的是**当前正在放**的那首（getState 而非订阅 —— 弹窗开合不需要跟着队列变）。
@@ -253,18 +258,20 @@ export function BigScreen({
   const updateBackButton = () => {
     const el = lyricsRef.current
     const idx = activeIdxRef.current
-    const row = idx >= 0 ? (el?.querySelector<HTMLElement>(`[data-lyr="${idx}"]`) ?? null) : null
+    const row = lyricTextAt(el, idx)
     if (!el || !row) {
       setShowBackToCurrent(false)
       return
     }
     const box = el.getBoundingClientRect()
     const text = row.getBoundingClientRect()
+    const centerOffset = (text.top + text.bottom - box.top - box.bottom) / 2
     // 首尾行可能被夹在容器边界、没法再滚，这时虽然落在淡出带里也算「已回中」
     const canScrollUp = el.scrollTop > 1
     const canScrollDown = el.scrollTop < el.scrollHeight - el.clientHeight - 1
     setShowBackToCurrent(
-      (text.top < box.top + LYRIC_FADE_PX - 2 && canScrollUp) ||
+      (manualScrollRef.current && Math.abs(centerOffset) > 4 * el.currentCSSZoom) ||
+        (text.top < box.top + LYRIC_FADE_PX - 2 && canScrollUp) ||
         (text.bottom > box.bottom - LYRIC_FADE_PX + 2 && canScrollDown)
     )
   }
@@ -273,7 +280,7 @@ export function BigScreen({
       settle 用于平滑滚动被窗口失焦 / 无头环境打断时补一次即时落位，
      保证高亮行最终一定停在正中，而不是停在半路。 */
   const centerLyricRow = (index: number, behavior: ScrollBehavior, settle = false) => {
-    const row = () => lyricsRef.current?.querySelector<HTMLElement>(`[data-lyr="${index}"]`) ?? null
+    const row = () => lyricTextAt(lyricsRef.current, index)
     if (!scrollRowToCenter(row(), behavior)) return
     if (!settle || reducedMotion()) return
     clearCenterTimer()
@@ -321,12 +328,12 @@ export function BigScreen({
   //   看起来就是高亮跑得比歌词快、两句都歪在一边。改成 instant 后，位置与高亮
   //   在同一个 commit 里一起变（layout effect 内、paint 之前），不可能错位。
   useLayoutEffect(() => {
-    if (!followLyrics || previewRef.current || manualScrollRef.current) return
+    if (!hasTimeline || previewRef.current || manualScrollRef.current) return
     centerLyricRow(Math.max(0, activeIdx), 'instant')
     // centerLyricRow 每次渲染都是新函数，收进依赖会让这个 effect 每帧重跑；
     // 它只读 ref 与 DOM，播放进度只在换行时触发跟随。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [followLyrics, activeIdx, showTranslation, showRoman])
+  }, [hasTimeline, activeIdx, showTranslation, showRoman])
 
   // 窗口变化时重新居中。淡出遮罩只计算实际歌词高度，排除首尾留白。
   useLayoutEffect(() => {
@@ -336,12 +343,9 @@ export function BigScreen({
     const measure = () => {
       const content = list?.getBoundingClientRect().height ?? 0
       setLyricsOverflow(content > el.getBoundingClientRect().height + 4)
-      if (followLyrics && !previewRef.current && !manualScrollRef.current) {
+      if (hasTimeline && !previewRef.current && !manualScrollRef.current) {
         const idx = Math.max(0, activeIdxRef.current)
-        scrollRowToCenter(
-          list?.querySelector<HTMLElement>(`[data-lyr="${idx}"]`) ?? null,
-          'instant'
-        )
+        scrollRowToCenter(lyricTextAt(el, idx), 'instant')
       }
       updateBackButton()
     }
@@ -350,7 +354,7 @@ export function BigScreen({
     observer?.observe(el)
     if (list) observer?.observe(list)
     return () => observer?.disconnect()
-  }, [followLyrics, lyricLines, showTranslation, showRoman])
+  }, [hasTimeline, lyricLines, showTranslation, showRoman])
 
   // 切歌 / 卸载时丢弃未提交的预览，免得旧歌的时间被 seek 到新歌上。
   useEffect(() => {
@@ -434,10 +438,10 @@ export function BigScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasTimeline, duration])
 
-  const collectLineRects = (): LineRectLike[] => {
+  const collectLineRects = (selector: string): LineRectLike[] => {
     const el = lyricsRef.current
     if (!el) return []
-    return Array.from(el.querySelectorAll<HTMLElement>('[data-lyr]')).map((node) => {
+    return Array.from(el.querySelectorAll<HTMLElement>(selector)).map((node) => {
       const rect = node.getBoundingClientRect()
       return { top: rect.top, bottom: rect.bottom }
     })
@@ -449,7 +453,7 @@ export function BigScreen({
     const el = lyricsRef.current
     if (!el) return
     const box = el.getBoundingClientRect()
-    const index = lineIndexAtY(collectLineRects(), box.top + box.height / 2)
+    const index = lineIndexAtY(collectLineRects(LYRIC_TEXT), box.top + box.height / 2)
     if (index >= 0) previewLine(index, 'pointer')
   }
 
@@ -463,7 +467,7 @@ export function BigScreen({
     manualScrollRef.current = false
     const el = event.currentTarget
     // 按下哪句就把哪句摆到中央落点处，再以这一刻为拖动起点
-    const index = lineIndexAtY(collectLineRects(), event.clientY)
+    const index = lineIndexAtY(collectLineRects('[data-lyr]'), event.clientY)
     if (index >= 0) centerLyricRow(index, 'instant')
     dragScrollRef.current = { startY: event.clientY, startTop: el.scrollTop }
     lyricDragRef.current = true
@@ -474,10 +478,7 @@ export function BigScreen({
     } catch {
       /* 合成事件没有真实 pointerId，无碍 */
     }
-    /* 目标就是按下的那一行，不取「居中后压在中线上的那行」：
-       顶部没有占位块，靠前的几句滚不上去、居中会被 scrollTop=0 夹住，
-       这时中线压的是后面几行 —— 取中线会让按第 2 句却跳到第 8 句。
-       没被夹住时两者本来就重合（刚居中的就是按下的那行）。 */
+    // 点击译文也定位到对应的原文。
     if (index >= 0) previewLine(index, 'pointer')
   }
 
@@ -489,7 +490,7 @@ export function BigScreen({
     if (!drag || !el) return
     // 内容跟手：指针向下 ⇒ scrollTop 减小，歌词往下走，中央落点逐行换目标
     const before = el.scrollTop
-    el.scrollTop = drag.startTop - (event.clientY - drag.startY)
+    el.scrollTop = drag.startTop - (event.clientY - drag.startY) / el.currentCSSZoom
     // 滚动到边界时列表停住，预览目标也留在原处。
     if (el.scrollTop === before) return
     previewAtCenter()
@@ -567,6 +568,17 @@ export function BigScreen({
     // 用界面上正在高亮的那行，不用 currentTime 重算：回中的目标必须和用户看到的「当前行」一致
     centerLyricRow(activeIdxRef.current, motionScroll('smooth'), true)
     updateBackButton()
+    setShowBackToCurrent(false)
+  }
+
+  const resumeLyricFollow = () => {
+    if (!manualScrollRef.current && !previewRef.current) return
+    clearWheelTimer()
+    clearCenterTimer()
+    wheelAccRef.current = 0
+    previewRef.current = null
+    manualScrollRef.current = false
+    centerLyricRow(Math.max(0, activeIdxRef.current), 'instant')
     setShowBackToCurrent(false)
   }
 
@@ -926,7 +938,7 @@ export function BigScreen({
                       onPointerUp={onLyricUp}
                       onPointerCancel={onLyricUp}
                     >
-                      {followLyrics ? <div aria-hidden="true" className="h-1/2 flex-none" /> : null}
+                      {hasTimeline ? <div aria-hidden="true" className="h-1/2 flex-none" /> : null}
                       {lyricLines.length > 0 ? (
                         <div className="big-lyric-rows my-auto flex flex-none flex-col gap-[clamp(12px,1.2vw,18px)] @max-[820px]/big:gap-[clamp(9px,1vw,14px)]">
                           {lyricLines.map((line, i) => (
@@ -975,7 +987,7 @@ export function BigScreen({
                           ) : null}
                         </div>
                       )}
-                      {followLyrics ? <div aria-hidden="true" className="h-1/2 flex-none" /> : null}
+                      {hasTimeline ? <div aria-hidden="true" className="h-1/2 flex-none" /> : null}
                     </div>
                     {showBackToCurrent ? (
                       <button
@@ -1030,9 +1042,15 @@ export function BigScreen({
             duration={duration}
             position={currentTime}
             scrub={scrub}
-            onScrub={setScrub}
+            onScrub={(seconds) => {
+              if (seconds !== null) resumeLyricFollow()
+              setScrub(seconds)
+            }}
             onSeek={seek}
-            onSeekBy={seekBy}
+            onSeekBy={(delta) => {
+              resumeLyricFollow()
+              seekBy(delta)
+            }}
             /* 大屏不定稿轨道底色：未填充段透明，只留 accent 填充线（2026-11-28 用户定稿） */
             noTrack
           />

@@ -347,7 +347,7 @@ window.__t = (() => {
         queueCurrent: vis('.mq-row.cur').length,
         lyrics: vis('.big-lyrics .bl').length,
         /* 当前行是 accent 色（逐字行可能是 tone.text，这里只做「至少有高亮」的旁证） */
-        lyricActive: vis('.big-lyrics .bl.text-accent').length,
+        lyricActive: vis('.big-lyrics [data-lyr][aria-current="true"]').length,
         big: vis('.bigscreen').length,
 
         /* 迷你形态（与主界面同一个窗口，不是第二个 CDP target） */

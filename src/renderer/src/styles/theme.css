@@ -756,6 +756,11 @@
     scrollbar-gutter: stable both-edges;
   }
 
+  .big-lyrics [aria-current='true'] > [data-lyr-text] {
+    color: var(--color-ink);
+    font-weight: 700;
+  }
+
   .big-lyric-empty {
     grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
   }

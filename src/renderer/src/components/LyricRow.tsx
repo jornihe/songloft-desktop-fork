@@ -48,50 +48,52 @@ export function LyricRow({
   const isActive = index === activeIndex
   const worded = isActive && line.words.length > 0 && activeWord !== null
   const tone = lyricToneOf(index, activeIndex)
-  const color = isActive && !worded ? 'text-accent' : tone.text
 
   return (
     <div
       data-lyr={index}
-      className={`bl relative transition-[color,opacity] duration-[200ms] ${color}`}
+      aria-current={isActive || undefined}
+      className={`bl relative transition-[color,opacity] duration-[200ms] ${tone.text}`}
     >
-      {worded && activeWord ? (
-        <span aria-label={line.text}>
-          {line.words.map((word, wi) => {
-            if (wi < activeWord.index)
+      <span data-lyr-text className="block">
+        {worded ? (
+          <span aria-label={line.text}>
+            {line.words.map((word, wi) => {
+              if (wi < activeWord.index)
+                return (
+                  <span key={wi} className="text-accent">
+                    {word.text}
+                  </span>
+                )
+              // 当前行未唱部分与已唱部分拉开：已唱 accent，未唱 ink（同主文字档）
+              if (wi > activeWord.index)
+                return (
+                  <span key={wi} className="text-ink">
+                    {word.text}
+                  </span>
+                )
+              // 当前字：渐变在字内部按播放进度推进，颜色只走 token
+              const pct = Math.round(activeWord.ratio * 100)
               return (
-                <span key={wi} className="text-accent">
+                <span
+                  key={wi}
+                  className="text-ink"
+                  style={{
+                    backgroundImage: `linear-gradient(90deg, var(--color-accent) ${pct}%, var(--color-ink) ${pct}%)`,
+                    WebkitBackgroundClip: 'text',
+                    backgroundClip: 'text',
+                    color: 'transparent'
+                  }}
+                >
                   {word.text}
                 </span>
               )
-            // 当前行未唱部分与已唱部分拉开：已唱 accent，未唱 ink（同主文字档）
-            if (wi > activeWord.index)
-              return (
-                <span key={wi} className="text-ink">
-                  {word.text}
-                </span>
-              )
-            // 当前字：渐变在字内部按播放进度推进，颜色只走 token
-            const pct = Math.round(activeWord.ratio * 100)
-            return (
-              <span
-                key={wi}
-                className="text-ink"
-                style={{
-                  backgroundImage: `linear-gradient(90deg, var(--color-accent) ${pct}%, var(--color-ink) ${pct}%)`,
-                  WebkitBackgroundClip: 'text',
-                  backgroundClip: 'text',
-                  color: 'transparent'
-                }}
-              >
-                {word.text}
-              </span>
-            )
-          })}
-        </span>
-      ) : (
-        line.text
-      )}
+            })}
+          </span>
+        ) : (
+          line.text
+        )}
+      </span>
       {showTranslation && line.translation ? (
         <div className={`text-ink-2 text-[0.62em] ${tone.sub}`}>{line.translation}</div>
       ) : null}
