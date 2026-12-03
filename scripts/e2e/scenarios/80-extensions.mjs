@@ -147,7 +147,7 @@ export default {
     {
       id: 'manage-keeps-page',
       title: '回扩展管理：扩展页只是藏起来，没有被销毁',
-      run: "window.__t.click('.ext-sidebar .nav-item', '扩展管理')",
+      run: "window.__t.clickLabel('返回扩展')",
       timeoutMs: 8000,
       expect: {
         /* 挂在 DOM 里（1），但不在可见面里（0）—— 证明是「切显隐」而不是「卸载重建」 */
@@ -158,7 +158,7 @@ export default {
     {
       id: 'reopen-page',
       title: '再点回同一扩展：页面仍在，立刻可见',
-      run: "window.__t.click('.ext-sidebar .nav-item', '歌词补全')",
+      run: "window.__t.clickLabel('打开已固定扩展：歌词补全')",
       timeoutMs: 8000,
       expect: {
         pluginWebviews: exactly(1),

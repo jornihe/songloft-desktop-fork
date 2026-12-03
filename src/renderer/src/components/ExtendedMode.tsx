@@ -19,7 +19,6 @@ import {
 import { usePlayer } from '@/state/usePlayer'
 import { useExtensionRuntime, usePlugins } from '@/state/usePlugins'
 import { useAuth } from '@/state/useAuth'
-import { Icon } from './ui/Icon'
 import { ExtensionsToolbar } from './ExtensionsToolbar'
 import { TitlebarHomeButton } from './TitlebarHomeButton'
 import { WindowControls } from './ui/WindowControls'
@@ -398,20 +397,13 @@ export function ExtendedMode({
     <div className="bg-surface flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="win-topbar titlebar items-center bg-surface border-line border-b flex gap-1.5 h-11 relative px-3.5 py-0">
         <TitlebarHomeButton onHome={onHome} />
-        <button
-          type="button"
-          className="ext-btn [-webkit-app-region:no-drag]"
-          onClick={onBackToExtensions}
-        >
-          <Icon name="i-back" />
-          返回扩展
-        </button>
         <div aria-hidden className="titlebar-gap flex-1 self-stretch" />
         {active ? (
           <ExtensionsToolbar
             activeId={selectedId}
             onOpen={onOpenExtension}
             onMusic={onGotoNormal}
+            onBackToExtensions={onBackToExtensions}
           />
         ) : null}
         <WindowControls />

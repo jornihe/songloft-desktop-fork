@@ -36,7 +36,7 @@ import type { Track } from '@/lib/data'
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-150 h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
 
-/** 「收起大屏」：左上角与左下角（收藏左侧）两处共用同一份外观 ——
+/** 「收起大屏」：左上角与左下角两处共用同一份外观 ——
     尺寸 / 悬停底 / 命中区（base.css 里 .exit-big::after 纵向扩到 40px）完全一致，
     位置不同、动作相同（退场动画 → onBack）。 */
 const EXIT_BTN =
@@ -1127,24 +1127,12 @@ export function BigScreen({
           />
           <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] h-14 pb-0 pt-1.5 px-4">
             <div className="ctrl-left items-center flex gap-2.5 min-w-0">
-              {/* 左下角「收起」：与左上角那颗同一份外观与动作（EXIT_BTN），
-                  摆在收藏左边 —— 收起是「离开这个页面」的动作，跟收藏一起放左边，
-                  右侧留给音量 / 桌面歌词这些「页面内」的开关 */}
+              {/* 左下角「收起」与左上角使用同一套外观与动作。 */}
               <Tooltip content="收起大屏">
                 <button className={EXIT_BTN} onClick={exit}>
                   <Icon name="i-chev-down" />
                 </button>
               </Tooltip>
-              {liked !== undefined && onLike ? (
-                <Tooltip content="喜欢">
-                  <button
-                    className={`${ICON_BTN} heart [&.on]:text-accent [&.on_.icon]:fill-current${liked ? ' on' : ''}`}
-                    onClick={onLike}
-                  >
-                    <Icon name="i-heart" />
-                  </button>
-                </Tooltip>
-              ) : null}
             </div>
             <div className="ctrl-mid relative flex items-center gap-1.5">
               <div className="absolute right-full mr-1.5 flex items-center gap-1.5">
@@ -1174,14 +1162,30 @@ export function BigScreen({
                   <Icon name="i-next" />
                 </button>
               </Tooltip>
+              {liked !== undefined && onLike ? (
+                <div className="absolute left-full ml-1.5 flex items-center gap-1.5">
+                  <span aria-hidden="true" className="bg-line mx-1 h-4 w-px"></span>
+                  <Tooltip content={liked ? '取消收藏' : '收藏'}>
+                    <button
+                      type="button"
+                      className={`${ICON_BTN} heart [&.on]:text-accent [&.on_.icon]:fill-current${liked ? ' on' : ''}`}
+                      aria-label="收藏歌曲"
+                      aria-pressed={liked}
+                      onClick={onLike}
+                    >
+                      <Icon name="i-heart" />
+                    </button>
+                  </Tooltip>
+                </div>
+              ) : null}
             </div>
-            <div className="ctrl-right items-end flex flex-col gap-[3px]">
+            <div className="ctrl-right items-end flex flex-col gap-[3px] pl-10">
               {/* 时间行：已播 b 加粗 ink-2；总时长 2026-11-28 用户定稿从 ink-3 提到 ink-2 ——
                   弱灰在深色背景（封面/环境）上几乎看不清 */}
               <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-2 text-body tabular-nums whitespace-nowrap">
                 <b>{formatDuration(position)}</b> / {formatDuration(duration)}
               </div>
-              <div className="ctrl-right-actions items-center flex gap-1">
+              <div className="ctrl-right-actions items-center flex max-w-full gap-1">
                 <Tooltip
                   content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA'}
                 >

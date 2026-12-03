@@ -13,10 +13,12 @@ import { Tooltip } from './ui/Tooltip'
 export function ExtensionsToolbar({
   onOpen,
   onMusic,
+  onBackToExtensions,
   activeId
 }: {
   onOpen: (id: string) => void
   onMusic?: () => void
+  onBackToExtensions?: () => void
   activeId?: string | null
 }) {
   const client = useAuth((state) => state.client)
@@ -72,6 +74,18 @@ export function ExtensionsToolbar({
             )
           })}
       </div>
+      {onBackToExtensions ? (
+        <Tooltip content="返回扩展">
+          <button
+            className="extension-tool"
+            type="button"
+            aria-label="返回扩展"
+            onClick={onBackToExtensions}
+          >
+            <Icon name="i-back" />
+          </button>
+        </Tooltip>
+      ) : null}
       <Popover className="relative">
         <Tooltip content="扩展">
           <PopoverButton className="extension-tool" type="button" aria-label="打开扩展菜单">
