@@ -37,9 +37,7 @@ import { PlaybackDivider, PlaybackFavorite } from './PlaybackFavorite'
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-150 h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
 
-/** 「收起大屏」：左上角与左下角两处共用同一份外观 ——
-    尺寸 / 悬停底 / 命中区（base.css 里 .exit-big::after 纵向扩到 40px）完全一致，
-    位置不同、动作相同（退场动画 → onBack）。 */
+/** 左下角的收起按钮。base.css 将纵向命中区扩到 40px。 */
 const EXIT_BTN =
   'exit-big [&_.icon]:h-3.5 [&_.icon]:w-3.5 text-ink-3 grid duration-150 h-6.5 hover:bg-[rgba(127,119,221,.1)] hover:text-accent place-items-center rounded-md transition-all w-6.5'
 
@@ -755,14 +753,7 @@ export function BigScreen({
           <div className="bg-accent/10 blur-3xl h-[230px] rounded-full w-[230px] absolute -left-20 top-[24%]"></div>
           <div className="bg-accent/8 blur-3xl h-[200px] rounded-full w-[200px] absolute -right-16 top-[58%]"></div>
         </div>
-        <div className="big-top items-center flex justify-between px-5 py-3.5 relative z-1">
-          {/* 退出大屏（2026-11-28 用户定稿：只留图标）—— 文字收进 Tooltip，
-              尺寸/悬停对齐 ICON_BTN 口径，交互（退场动画 → onBack）原样 */}
-          <Tooltip content="收起大屏">
-            <button className={EXIT_BTN} onClick={exit}>
-              <Icon name="i-chev-down" />
-            </button>
-          </Tooltip>
+        <div className="big-top items-center flex justify-end h-13.5 shrink-0 px-5 relative z-1">
           <WindowControls />
         </div>
         {/* 滑动手势区：仅封面+信息+歌词；select-none 防拖拽选字，pan-y 保留纵向页面滚动 */}
@@ -1128,9 +1119,8 @@ export function BigScreen({
           />
           <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] h-14 pb-0 pt-1.5 px-4">
             <div className="ctrl-left items-center flex gap-2.5 min-w-0">
-              {/* 左下角「收起」与左上角使用同一套外观与动作。 */}
               <Tooltip content="收起大屏">
-                <button className={EXIT_BTN} onClick={exit}>
+                <button type="button" className={EXIT_BTN} aria-label="收起大屏" onClick={exit}>
                   <Icon name="i-chev-down" />
                 </button>
               </Tooltip>
