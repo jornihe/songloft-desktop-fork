@@ -193,47 +193,33 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
         title="远程播放"
         subtitle={`${queue.length} 首歌曲`}
         actions={
-          <>
-            <button
-              type="button"
-              className="btn-soft"
-              disabled={searching || busy}
-              onClick={() => {
-                void refreshDlna(true)
-                setSpeakerRefresh((value) => value + 1)
-              }}
-            >
-              <Icon name="i-refresh" />
-              {searching ? '正在搜索…' : '重新搜索'}
-            </button>
-            <button
-              className="btn-solid"
-              type="button"
-              disabled={busy || !target || !queue.length}
-              onClick={() => {
-                if (target) void start(target, 0, queue, selectedPlaylist?.id)
-              }}
-            >
-              <Icon name="i-play" />
-              {busy
-                ? '正在处理…'
-                : selectedPlaylist
-                  ? '播放歌单'
-                  : showRecent
-                    ? '播放列表'
-                    : '播放队列'}
-            </button>
-          </>
+          <button
+            className="btn-solid"
+            type="button"
+            disabled={busy || !target || !queue.length}
+            onClick={() => {
+              if (target) void start(target, 0, queue, selectedPlaylist?.id)
+            }}
+          >
+            <Icon name="i-play" />
+            {busy
+              ? '正在处理…'
+              : selectedPlaylist
+                ? '播放歌单'
+                : showRecent
+                  ? '播放列表'
+                  : '播放队列'}
+          </button>
         }
       />
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="remote-output" className="text-ui text-ink-2">
+      <div className="flex items-center gap-2">
+        <label htmlFor="remote-output" className="shrink-0 text-ui text-ink-2">
           输出设备
         </label>
         <select
           id="remote-output"
           value={target ? targetKey : ''}
-          className="max-w-full rounded-ctl border border-line bg-surface-2 px-2 py-1.5 text-ui text-ink"
+          className="w-64 min-w-0 rounded-ctl border border-line bg-surface-2 px-2 py-1.5 text-ui text-ink"
           disabled={busy}
           onChange={(event) => choose(event.target.value)}
         >
@@ -244,6 +230,18 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          className="btn-soft shrink-0"
+          disabled={searching || busy}
+          onClick={() => {
+            void refreshDlna(true)
+            setSpeakerRefresh((value) => value + 1)
+          }}
+        >
+          <Icon name="i-refresh" />
+          {searching ? '正在搜索…' : '重新搜索'}
+        </button>
       </div>
       {session ? (
         <div
