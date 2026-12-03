@@ -794,19 +794,13 @@ export function BigScreen({
                   } as CSSProperties
                 }
               >
-                {/* 左栏：封面 + 封面下方的曲目信息（歌名 / 歌手 · 专辑 / 译·音开关）。
-                  key 随曲目变化重挂 → 切歌时整块按 --dir 方向滑入（track-in）。
-                  信息块跟着封面走，右栏因此可以整列交给歌词，不再被顶部信息条
-                  固定占掉一行高度（2026-11-28 用户要求）。 */}
-                <div
-                  key={`cover:${track.title}`}
-                  className="flex min-h-0 min-w-0 flex-col items-center justify-center gap-[clamp(12px,2vh,22px)]"
-                >
+                {/* 封面与右侧歌词共用第一行，曲目信息放在封面下方。 */}
+                <div key={`cover:${track.title}`} className="big-cover-column min-h-0 min-w-0">
                   <div
                     role="button"
                     aria-label={playing ? '暂停' : '播放'}
                     tabIndex={0}
-                    className="big-cover-wrap animate-track-in group relative flex-none cursor-pointer rounded-pill outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
+                    className="big-cover-wrap animate-track-in group relative h-full cursor-pointer rounded-pill outline-none focus-visible:ring-2 focus-visible:ring-accent/70"
                     onClick={() => {
                       if (!swipedRef.current) onToggle()
                     }}
@@ -824,14 +818,9 @@ export function BigScreen({
                         playing ? 'opacity-100' : 'opacity-50'
                       }`}
                     ></div>
-                    {/* 封面由**高度**定大小、宽度 aspect-ratio 推出来（旧 renderer
-                      .fullplayer-art-box 的口径：min(52vh,100%)）—— 不能宽高都给定值，
-                      窗口一宽就长成柱子。clamp(150px,min(44vh,30vw),420px)：
-                      信息块挪到封面下方后，左列整列都归封面 + 说明文字，
-                      高度给到 44vh（比原来还大一档）仍能保证 810×495 矮窗放得下；
-                      非方封面由 CoverImg 的 object-cover 居中裁切。 */}
+                    {/* 封面高度跟随第一行，宽度按正方形比例计算。 */}
                     <div
-                      className={`big-cover ${track.cover} aspect-square h-[clamp(150px,min(44vh,30vw),420px)] w-auto overflow-hidden rounded-pill ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative transition-[transform,box-shadow] duration-300 ease-out group-hover:scale-[1.015] group-hover:shadow-[0_30px_72px_rgba(40,35,80,.34)] group-active:scale-[0.985]`}
+                      className={`big-cover ${track.cover} aspect-square h-full w-auto overflow-hidden rounded-pill ring-1 ring-white/20 shadow-[0_24px_60px_rgba(40,35,80,.28)] relative transition-[transform,box-shadow] duration-300 ease-out group-hover:scale-[1.015] group-hover:shadow-[0_30px_72px_rgba(40,35,80,.34)] group-active:scale-[0.985]`}
                     >
                       {/* 服务端封面（coverUrl 原始路径 → CoverImg 拼 access_token）；缺图 / 加载失败
                         露 gradOf(歌名) 的品牌渐变 —— 与曲库列表 / 播放条缩略图同一套默认封面。
@@ -929,8 +918,7 @@ export function BigScreen({
                     </div>
                   </div>
                 </div>
-                {/* 右栏：整列只放歌词 —— 没有固定信息栏，歌词从列顶铺到列底，
-                  拖动落点因此恒在整列垂直正中（原来它被信息条往下压了一段）。 */}
+                {/* 歌词在封面高度内滚动，拖动落点位于可视区中央。 */}
                 <div className="big-lyrics-column flex min-h-0 min-w-0 flex-col items-center">
                   {/* 歌词区：参照旧 renderer FullPlayer —— 撑满剩余高度自己滚
                     （flex-1 + overflow-y-auto，细滚动条）。当前行 accent / ink 放大；
