@@ -61,6 +61,7 @@ import { queryRemoteMeta, readLocalMetadata } from './local-metadata'
 import { installHlsRelayProtocol } from './hls-relay'
 import { registerMediaSchemes, installLocalFileProtocol } from './media-protocol'
 import { registerMediaKeys } from './media-keys'
+import { installMcpBridge } from './mcp-bridge'
 import {
   closeSubtitleWindow,
   disposeSubtitleWindow,
@@ -292,6 +293,7 @@ applyLocalCacheLimit(store.getSettings().localCacheMaxSize)
 let mainWindow: BrowserWindow | null = null
 let isQuitting = false
 let disposeMediaKeys: (() => void) | null = null
+let disposeMcpBridge: (() => void) | undefined
 
 /**
  * 这一趟是不是由双击音频文件启动的。
@@ -1122,6 +1124,7 @@ if (gotTheLock) {
      */
     void pruneUpdatePackages(store)
     registerIpcHandlers()
+    disposeMcpBridge = installMcpBridge(userDataDir, () => mainWindow)
     installAppMenu(() => mainWindow)
 
     /*
@@ -1194,6 +1197,7 @@ if (gotTheLock) {
     store.flushSync()
     disposeMediaKeys?.()
     disposeMediaKeys = null
+    disposeMcpBridge?.()
     destroyTray()
     disposeSubtitleWindow()
   })

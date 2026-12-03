@@ -71,6 +71,17 @@ type Speaker = {
   device_id: string
 }
 type Target = Speaker | { protocol: 'dlna'; key: string; name: string; device: DlnaDevice }
+
+export function remoteDlnaTarget(device: DlnaDevice): Target {
+  return {
+    protocol: 'dlna',
+    key: 'dlna:' + device.id,
+    name: isMiotReceiver(device)
+      ? device.name.replace(/^Songloft 小爱音箱\s*·\s*(?=\S)/iu, '')
+      : device.name,
+    device
+  }
+}
 type Session =
   | {
       target: Target & { protocol: 'dlna' }
@@ -235,8 +246,13 @@ interface RemoteState {
   removePlaylist: (id: number) => void
   saveQueue: (queue: QueueItem[]) => void
   choose: (key: string) => void
-  start: (target: Target, index: number, queue?: QueueItem[], playlistId?: number) => Promise<void>
-  control: (action: 'toggle' | 'stop' | 'next' | 'previous') => Promise<void>
+  start: (
+    target: Target,
+    index: number,
+    queue?: QueueItem[],
+    playlistId?: number
+  ) => Promise<boolean>
+  control: (action: 'toggle' | 'stop' | 'next' | 'previous') => Promise<boolean>
 }
 
 async function stopSession(session: Session) {
@@ -304,7 +320,7 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
   start: async (target, index, queue = get().queue, sourcePlaylistId) => {
     const { client } = useAuth.getState()
     const { account, busy, session } = get()
-    if (busy || !client || !account || !queue[index]) return
+    if (busy || !client || !account || !queue[index]) return false
     set({ busy: true })
     let startingDlna = false
     try {
@@ -320,11 +336,11 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
               ))
             )
           }
-          if (accountKey() !== account) return
+          if (accountKey() !== account) return false
           playlistId = await prepareSpeakerQueue(client, account, songs)
           songIds = songs.map((song) => song.id)
         }
-        if (accountKey() !== account) return
+        if (accountKey() !== account) return false
         const dlna = useDlna.getState()
         if (dlna.casting) await dlna.disconnect()
         if (session && session.target.key !== target.key) await stopSession(session)
@@ -350,11 +366,11 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
         }
       } else {
         const requested = await resolveTrack(client, queue[index])
-        if (accountKey() !== account) return
+        if (accountKey() !== account) return false
         const dlna = useDlna.getState()
         if (dlna.casting) await dlna.disconnect()
         if (session?.target.protocol === 'miot') await stopSession(session)
-        if (accountKey() !== account) return
+        if (accountKey() !== account) return false
         const media = castMedia(requested, target.device)
         const nextSession = { target, queue, index, songId: requested.id, sourcePlaylistId }
         startingDlna = true
@@ -370,7 +386,7 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
         })
         if (accountKey() !== account) {
           if (status.owner === 'remote-queue') await window.songloft.cast.stop()
-          return
+          return false
         }
         if (status.owner !== 'remote-queue') throw new Error('设备已切换，请重新投送')
         set({ session: { ...nextSession, status } })
@@ -387,26 +403,27 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
             })
             .catch(() => {})
       }
+      return accountKey() === account
     } catch (error) {
       if (accountKey() === account) {
         if (startingDlna) set({ session: null })
         toast(error instanceof Error ? error.message : '远程播放失败', 'error')
       }
+      return false
     } finally {
       set({ busy: false })
     }
   },
   control: async (action) => {
     const { session, busy } = get()
-    if (!session || busy) return
+    if (!session || busy) return false
     if ('queue' in session && (action === 'next' || action === 'previous')) {
-      await get().start(
+      return get().start(
         session.target,
         session.index + (action === 'next' ? 1 : -1),
         session.queue,
         session.sourcePlaylistId
       )
-      return
     }
     set({ busy: true })
     try {
@@ -418,9 +435,11 @@ export const useRemotePlayback = create<RemoteState>((set, get) => ({
       } else if (action === 'toggle' && session.status?.active) {
         const status = await window.songloft.cast.control(session.status.playing ? 'pause' : 'play')
         if (get().session === session) set({ session: { ...session, status } })
-      }
+      } else return false
+      return true
     } catch (error) {
       toast(error instanceof Error ? error.message : '设备没有响应', 'error')
+      return false
     } finally {
       set({ busy: false })
     }

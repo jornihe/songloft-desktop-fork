@@ -12,6 +12,8 @@ import type { PlayMode } from './types'
 import type { ClientUpdateAsset } from './update'
 
 export const IPC = {
+  mcpRequest: 'mcp:request',
+  mcpReply: 'mcp:reply',
   // ── 配置持久化（主进程持有 JSON 文件，渲染层只透过 IPC 读写）────────────────
   settingsGet: 'settings:get',
   settingsPatch: 'settings:patch',

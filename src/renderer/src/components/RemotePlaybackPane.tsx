@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { isMiotReceiver } from '@shared/dlna'
 import type { Song } from '@shared/types'
 import type { ApiClient } from '@/api/client'
 import { getSong } from '@/api/endpoints'
@@ -9,6 +8,7 @@ import { useDlna } from '@/state/dlna'
 import {
   getManagedSpeakers,
   loadRemotePlaylist,
+  remoteDlnaTarget,
   remoteQueueRow,
   useRemotePlayback
 } from '@/state/remotePlayback'
@@ -80,17 +80,7 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
   const [speakers, setSpeakers] = useState<Awaited<ReturnType<typeof getManagedSpeakers>>>([])
   const [speakerRefresh, setSpeakerRefresh] = useState(0)
   const targets = useMemo(
-    () => [
-      ...speakers,
-      ...devices.map((device) => ({
-        protocol: 'dlna' as const,
-        key: 'dlna:' + device.id,
-        name: isMiotReceiver(device)
-          ? device.name.replace(/^Songloft 小爱音箱\s*·\s*(?=\S)/iu, '')
-          : device.name,
-        device
-      }))
-    ],
+    () => [...speakers, ...devices.map(remoteDlnaTarget)],
     [devices, speakers]
   )
   const target = targets.find((entry) => entry.key === targetKey)

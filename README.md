@@ -51,6 +51,26 @@
 
 查找和安装插件到「扩展商店」。更新、重装和卸载集中在「扩展管理」。从插件页面也可以点「返回扩展」回到管理页。 [扩展管理界面](docs/preview/extensions.png)
 
+## 用 Codex 控制 SongLoft
+
+从 2.0.8 起，SongLoft 提供本机 MCP。可以让 Codex 查看当前播放、搜歌、播放指定歌曲、切歌、暂停或调音量。搜索沿用客户端连接的服务器曲库和启用的在线音源。
+
+远程播放也可以单独控制。可以把当前歌曲或搜索结果加入远程队列、推送整张歌单、查看远程播放历史，再从已发现的 DLNA 或智能音箱设备中指定播放目标。例如「搜索《山雀》，加入远程队列」和「把远程队列从第一首推到客厅音箱」。
+
+保持 SongLoft 窗口处于打开状态。安装 Node.js 22 或更高版本后，在终端注册安装包附带的 MCP 入口，再启动新的 Codex 会话。
+
+```sh
+# macOS
+codex mcp add songloft -- node "/Applications/Songloft Desktop.app/Contents/Resources/songloft-mcp.cjs"
+```
+
+```powershell
+# Windows，使用默认安装目录
+codex mcp add songloft -- node "$env:LOCALAPPDATA\Programs\Songloft Desktop\resources\songloft-mcp.cjs"
+```
+
+便携版可在 Codex 的 MCP 环境变量中设置 `SONGLOFT_MCP_DATA_DIR`，指向便携版的 `data` 目录。MCP 复用客户端当前会话，通过本机回环连接工作。加入歌曲和推送歌单只更新远程列表，指定设备播放才会出声。
+
 ## 下载与连接
 
 | 下载 | 打开方式 |

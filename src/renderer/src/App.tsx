@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
+import type { McpRequest } from '@shared/mcp'
 
 import { MINI_PANEL_DEFAULT_HEIGHT } from '@shared/ipc'
 import type { SubtitleLyricState } from '@shared/ipc'
@@ -50,6 +59,7 @@ import { useGlobalShortcuts } from './lib/use-global-shortcuts'
 import { installAudioFocus } from './state/audio-focus'
 import { subscribeCastState, useDlna } from './state/dlna'
 import { subscribeRemotePlayback, useRemotePlayback } from './state/remotePlayback'
+import { createMcpActions } from './state/mcp-actions'
 import { installMediaCommands } from './state/media-commands'
 import { songInfoOf, useSongInfo } from './state/song-info'
 import { requireClient, useAuth } from './state/useAuth'
@@ -193,6 +203,14 @@ function setDesktopLyricsOpen(open: boolean): void {
 
 export function App() {
   const musicSources = useMusicSources()
+  const getMcpMusicSources = useEffectEvent(() => musicSources)
+  useEffect(() => {
+    const execute = createMcpActions(() => getMcpMusicSources())
+    const receive = (request: McpRequest) => {
+      void execute(request).then(window.songloft.mcp.reply)
+    }
+    return window.songloft.mcp.onRequest(receive)
+  }, [])
   /*
    * 扩展资源缓存的失效上报：主窗口是会话与插件列表的唯一主人（迷你窗没有列表），
    * 只有这里能把后端版本 / 插件列表签名交给主进程比对，由它清掉插件会话里的旧 bundle。

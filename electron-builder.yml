@@ -8,10 +8,13 @@ directories:
 
 files:
   - out/**/*
+  - '!out/mcp/**'
   - package.json
   - '!**/*.map'
 
 extraResources:
+  - from: out/mcp/songloft-mcp.cjs
+    to: songloft-mcp.cjs
   # 托盘图标：build/ 不会进包，托盘在运行期要读一个真实文件（skill 第一节）。
   # tray-22/44 是托盘专用小尺寸简化图形（build/tray.svg 渲染，1x / 2x 两档），
   # tray.png（= 1024 官方母版）只作托盘小图缺失时的兜底，见 src/main/tray.ts。

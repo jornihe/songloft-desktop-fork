@@ -23,6 +23,7 @@
   },
   "include": [
     "src/main/**/*.ts",
+    "src/mcp/**/*.ts",
     "src/preload/**/*.ts",
     "src/shared/**/*.ts",
     "electron.vite.config.ts"

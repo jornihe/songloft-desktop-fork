@@ -33,6 +33,7 @@ import type {
   WindowState
 } from './ipc'
 import type { LocalMeta, OnlineMeta } from './local-file'
+import type { McpReply, McpRequest } from './mcp'
 import type { StoredCredentials } from './bridge-types'
 import type { CastAction, CastRequest, DlnaDevice, DlnaStatus } from './dlna'
 import type { GithubDiscoveryRequest, GithubDiscoveryResult } from './github-discovery'
@@ -47,6 +48,10 @@ export interface CoverBytes {
 }
 
 export interface SongloftBridge {
+  mcp: {
+    onRequest(handler: (request: McpRequest) => void): () => void
+    reply(result: McpReply): void
+  }
   settings: {
     get(): Promise<AppSettings>
     patch(patch: Partial<AppSettings>): Promise<AppSettings>

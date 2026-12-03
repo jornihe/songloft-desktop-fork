@@ -38,6 +38,7 @@ import type { LocalMeta, OnlineMeta } from '@shared/local-file'
 import type { CastAction, CastRequest, DlnaDevice, DlnaStatus } from '@shared/dlna'
 import type { GithubDiscoveryRequest, GithubDiscoveryResult } from '@shared/github-discovery'
 import type { PendingClientUpdate } from '@shared/update'
+import type { McpRequest } from '@shared/mcp'
 
 function subscribe<T>(channel: string, handler: (payload: T) => void): () => void {
   const listener = (_event: Electron.IpcRendererEvent, payload: T): void => handler(payload)
@@ -46,6 +47,10 @@ function subscribe<T>(channel: string, handler: (payload: T) => void): () => voi
 }
 
 const bridge: SongloftBridge = {
+  mcp: {
+    onRequest: (handler) => subscribe<McpRequest>(IPC.mcpRequest, handler),
+    reply: (reply) => ipcRenderer.send(IPC.mcpReply, reply)
+  },
   settings: {
     get: () => ipcRenderer.invoke(IPC.settingsGet) as Promise<AppSettings>,
     patch: (patch) => ipcRenderer.invoke(IPC.settingsPatch, patch) as Promise<AppSettings>,
