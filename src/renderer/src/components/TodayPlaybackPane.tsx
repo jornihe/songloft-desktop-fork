@@ -4,6 +4,7 @@ import { useSongRows } from '@/lib/use-song-rows'
 import type { TimedSong } from '@/lib/use-today-playback'
 import { usePlayer } from '@/state/usePlayer'
 import { LibraryList } from './LibraryCore'
+import { PageHeading } from './ui/PageHeading'
 
 export function TodayPlaybackPane({ tracks, loading }: { tracks: TimedSong[]; loading: boolean }) {
   const current = usePlayer((s) => s.currentSong()?.id)
@@ -15,12 +16,10 @@ export function TodayPlaybackPane({ tracks, loading }: { tracks: TimedSong[]; lo
   }))
   return (
     <section className="content on min-h-full" data-pane="today-playback">
-      <div className="vhead">
-        <div>
-          <h1 className="vh-title text-head font-bold text-ink">今日播放</h1>
-          <p className="vh-sub">{loading ? '正在读取…' : `今天听过 ${rows.length} 首`}</p>
-        </div>
-      </div>
+      <PageHeading
+        title="今日播放"
+        subtitle={loading ? '正在读取…' : `今天听过 ${rows.length} 首`}
+      />
       {rows.length ? (
         <LibraryList
           flow

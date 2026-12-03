@@ -7,7 +7,6 @@ import {
   durationText,
   ENTITY_SORTS,
   orderSongsByRows,
-  pickCoverUrl,
   sortEntityRows,
   totalDuration,
   truncatedNote
@@ -23,7 +22,8 @@ import { toast as pushToast } from '@/state/useToasts'
 import { useUi, type NativeRoute } from '@/state/useUi'
 
 import { EntityAlbumBand } from './EntityAlbumBand'
-import { EntityBack, EntityCover, EntityEmpty } from './EntityPageParts'
+import { EntityBack, EntityEmpty } from './EntityPageParts'
+import { ArtistAvatar } from './ui/ArtistAvatar'
 import { EntityToolbar } from './EntityToolbar'
 import { LibraryList } from './LibraryCore'
 import { ptRect } from './rmenu'
@@ -78,8 +78,6 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
     () => albumGroups(data.songs).filter((group) => !!group.name),
     [data.songs]
   )
-  const cover = pickCoverUrl(data.songs)
-  const grad = albums.find((group) => group.coverUrl)?.grad ?? 'g1'
   const menuSong = menu ? (data.songs.find((song) => String(song.id) === menu.id) ?? null) : null
 
   /* 展示行按档位重排；分页吃重排后的行（排序变了要回第一页，所以档位进 resetKey）。
@@ -209,13 +207,9 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
         : '曲库里没有这位歌手'
 
   return (
-    <div
-      ref={paneRef}
-      className="content on flex min-h-full flex-col gap-3.5 relative px-7.5 py-6.5"
-      data-pane="artist"
-    >
+    <div ref={paneRef} className="content on min-h-full relative" data-pane="artist">
       <div className="entity-head">
-        <EntityCover cover={cover} grad={grad} initial={artist.charAt(0).toUpperCase()} round />
+        <ArtistAvatar name={artist} width={256} className="entity-cv round" />
         <div className="entity-info">
           <EntityBack onClick={goBack} />
           <div className="entity-name">{artist}</div>

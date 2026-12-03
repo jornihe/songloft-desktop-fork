@@ -18,6 +18,7 @@ import type { PlayMode, Song as ServerSong } from '@shared/types'
 import { getGithubProxy, getHttpProxy } from './api/endpoints'
 import { AlbumPage } from './components/AlbumPage'
 import { ArtistPage } from './components/ArtistPage'
+import { ArtistAvatarProvider } from './components/ui/ArtistAvatar'
 import { BigScreen } from './components/BigScreen'
 import { DlnaDialog } from './components/DlnaDialog'
 import { ConfirmDialogHost } from './components/ConfirmDialog'
@@ -875,7 +876,7 @@ export function App() {
   }
 
   return (
-    <>
+    <ArtistAvatarProvider source={musicSources.source}>
       <div
         className="win"
         data-form={windowForm}
@@ -907,7 +908,7 @@ export function App() {
                   onSearch={openSearch}
                 />
                 {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
-                <div className="normal-body flex min-h-0 flex-1 [&_.content.on]:flex [&_.content:not([data-pane='pl-detail'])]:mt-3 [&_.content]:hidden [&_.content]:flex-col [&_.content]:gap-3.5 [&_.content]:pb-[6px] [&_.content]:px-6.5">
+                <div className="normal-body flex min-h-0 flex-1">
                   <Sidebar
                     active={navIdOf(route)}
                     frequentPlaylists={frequentPlaylists}
@@ -1197,6 +1198,6 @@ export function App() {
       {windowForm !== 'mini' ? <PlaylistCreateHost onOpenPlaylist={openPlaylist} /> : null}
       {/* 上次下载好的安装包：启动时问一句要不要装。迷你形态不挂（整窗 320px，弹窗会盖满） */}
       {windowForm !== 'mini' ? <PendingUpdateModal /> : null}
-    </>
+    </ArtistAvatarProvider>
   )
 }

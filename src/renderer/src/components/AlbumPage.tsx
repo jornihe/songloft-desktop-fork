@@ -194,11 +194,7 @@ export function AlbumPage({ route, active = true }: { route: AlbumRoute; active?
         : '曲库里没有这张专辑'
 
   return (
-    <div
-      ref={paneRef}
-      className="content on flex min-h-full flex-col gap-3.5 relative px-7.5 py-6.5"
-      data-pane="album"
-    >
+    <div ref={paneRef} className="content on min-h-full relative" data-pane="album">
       <div className="entity-head">
         <EntityCover
           cover={cover}

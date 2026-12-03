@@ -3,6 +3,7 @@ import { ApiError, type ApiClient } from '@/api/client'
 import { getFacets, getSongs } from '@/api/endpoints'
 import { InfiniteFoot, useInfiniteRemote } from '@/lib/infinite'
 import type { Song, SongFacet, SongQuery } from '@shared/types'
+import { ArtistAvatar } from './ui/ArtistAvatar'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 
@@ -182,14 +183,17 @@ export function LibraryFacetIndex({
 
   return (
     <section className="flex flex-col gap-3" aria-label={fieldName}>
-      <input
-        className="bg-surface-2 text-ink border-line rounded-md border px-3 py-1.5 text-ui w-full max-w-72"
-        type="search"
-        aria-label={`查找${fieldName}`}
-        placeholder={`查找${fieldName}`}
-        value={keyword}
-        onChange={(event) => setKeyword(event.target.value)}
-      />
+      <div className="field-search h-9 w-full min-w-0 max-w-72">
+        <Icon name="i-search" />
+        <input
+          className="text-ui"
+          type="search"
+          aria-label={`查找${fieldName}`}
+          placeholder={`查找${fieldName}`}
+          value={keyword}
+          onChange={(event) => setKeyword(event.target.value)}
+        />
+      </div>
       {groups
         .filter((group) => group.entries.length)
         .map((group) => (
@@ -212,14 +216,22 @@ export function LibraryFacetIndex({
                   className={`text-ink hover:bg-surface-2 flex min-w-0 rounded-md p-1.5 text-left ${grid ? 'flex-col gap-2' : 'items-center gap-3'}`}
                   onClick={() => onEntry(entry.value)}
                 >
-                  <span
-                    className={`relative grid shrink-0 place-items-center overflow-hidden rounded-md bg-surface-2 text-ink-3 ${grid ? 'aspect-square w-full' : 'h-9 w-9'}`}
-                  >
-                    <Icon name={field === 'album' ? 'i-disc' : 'i-library'} className="h-4 w-4" />
-                    {entry.cover_url ? (
-                      <CoverImg raw={entry.cover_url} width={grid ? 320 : 96} />
-                    ) : null}
-                  </span>
+                  {field === 'artist' ? (
+                    <ArtistAvatar
+                      name={entry.value}
+                      width={grid ? 320 : 96}
+                      className={grid ? 'aspect-square w-full' : 'h-9 w-9'}
+                    />
+                  ) : (
+                    <span
+                      className={`relative grid shrink-0 place-items-center overflow-hidden rounded-md bg-surface-2 text-ink-3 ${grid ? 'aspect-square w-full' : 'h-9 w-9'}`}
+                    >
+                      <Icon name={field === 'album' ? 'i-disc' : 'i-library'} className="h-4 w-4" />
+                      {entry.cover_url ? (
+                        <CoverImg raw={entry.cover_url} width={grid ? 320 : 96} />
+                      ) : null}
+                    </span>
+                  )}
                   <span
                     className={`flex min-w-0 flex-1 gap-2 ${grid ? 'flex-col gap-0.5' : 'items-center justify-between'}`}
                   >

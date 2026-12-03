@@ -8,7 +8,7 @@ export function PageHeading({
 }: {
   title: string
   subtitle?: ReactNode
-  actions: ReactNode
+  actions?: ReactNode
   className?: string
 }) {
   return (
@@ -17,9 +17,11 @@ export function PageHeading({
         <h1 className="vh-title text-ink text-head font-bold tracking-[.2px]">{title}</h1>
         {subtitle ? <p className="vh-sub text-ink-3 text-label mt-[3px]">{subtitle}</p> : null}
       </div>
-      <div className="vh-acts ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
-        {actions}
-      </div>
+      {actions ? (
+        <div className="vh-acts ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+          {actions}
+        </div>
+      ) : null}
     </header>
   )
 }

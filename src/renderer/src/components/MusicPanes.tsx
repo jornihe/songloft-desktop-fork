@@ -1135,90 +1135,101 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
             ))}
         />
 
-        {canSearchLibrary ? (
-          <div className="field-search h-9 w-full max-w-xl">
-            <Icon name="i-search" />
-            <input
-              type="search"
-              className="text-ui"
-              aria-label="搜索曲库"
-              placeholder="在曲库中搜索"
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-            />
-            {searchInput ? (
-              <button type="button" aria-label="清空曲库搜索" onClick={clearLibrarySearch}>
-                <Icon name="i-close" />
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className="lib-bar items-center flex flex-none flex-wrap gap-x-4 gap-y-2 min-h-6">
-          {src !== 'radio' ? (
-            <div className={`${SEGMENT} flex-wrap`} role="group" aria-label="曲库浏览">
-              {LIBRARY_CATEGORIES.map(({ id, label }) => (
-                <button
-                  key={id}
-                  className={!isFolders && category === id ? 'active' : ''}
-                  aria-pressed={!isFolders && category === id}
-                  onClick={() => chooseCategory(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {src === 'radio' ? (
-            <div className={SEGMENT} role="group" aria-label="电台范围">
-              <button
-                className={!onlyFavoriteStations ? 'active' : ''}
-                onClick={() => setOnlyFavoriteStations(false)}
-              >
-                全部电台
-              </button>
-              <button
-                className={onlyFavoriteStations ? 'active' : ''}
-                onClick={() => setOnlyFavoriteStations(true)}
-              >
-                收藏电台
-              </button>
-            </div>
-          ) : null}
-          {authed && src !== 'radio' ? (
-            <div className={`lib-src ${SEGMENT} flex-wrap`} role="group" aria-label="音源">
-              {LIBRARY_SOURCES.map((source) => {
-                const selected =
-                  source.route === 'library'
-                    ? src === 'server' && sub === source.sub
-                    : src === source.route
-                return (
-                  <button
-                    key={source.id}
-                    className={selected ? 'active' : ''}
-                    aria-pressed={selected}
-                    title={source.id === 'local' ? '这台电脑打开的音频文件' : undefined}
-                    onClick={() => {
-                      setSub(source.sub)
-                      if (source.route === 'library' && focus) {
-                        navigate({
-                          name: 'library',
-                          focus,
-                          source:
-                            source.sub === 1 ? 'local' : source.sub === 2 ? 'remote' : undefined
-                        })
-                      } else navigate({ name: source.route })
-                      openEntry('')
-                    }}
-                  >
-                    {source.label}
+        <div className="lib-bar flex min-h-6 flex-none flex-wrap items-end gap-x-4 gap-y-2">
+          <div className="grid min-w-0 max-w-full grid-cols-1 gap-3.5">
+            {canSearchLibrary ? (
+              <div className="field-search h-9 min-w-0">
+                <Icon name="i-search" />
+                <input
+                  type="search"
+                  className="text-ui"
+                  aria-label="搜索曲库"
+                  placeholder="在曲库中搜索"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                />
+                {searchInput ? (
+                  <button type="button" aria-label="清空曲库搜索" onClick={clearLibrarySearch}>
+                    <Icon name="i-close" />
                   </button>
-                )
-              })}
+                ) : null}
+              </div>
+            ) : null}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+              {src !== 'radio' ? (
+                <div
+                  className={`${SEGMENT} flex-auto flex-wrap justify-between`}
+                  role="group"
+                  aria-label="曲库浏览"
+                >
+                  {LIBRARY_CATEGORIES.map(({ id, label }) => (
+                    <button
+                      key={id}
+                      className={!isFolders && category === id ? 'active' : ''}
+                      aria-pressed={!isFolders && category === id}
+                      onClick={() => chooseCategory(id)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {src === 'radio' ? (
+                <div className={SEGMENT} role="group" aria-label="电台范围">
+                  <button
+                    className={!onlyFavoriteStations ? 'active' : ''}
+                    onClick={() => setOnlyFavoriteStations(false)}
+                  >
+                    全部电台
+                  </button>
+                  <button
+                    className={onlyFavoriteStations ? 'active' : ''}
+                    onClick={() => setOnlyFavoriteStations(true)}
+                  >
+                    收藏电台
+                  </button>
+                </div>
+              ) : null}
+              {authed && src !== 'radio' ? (
+                <div
+                  className={`lib-src ${SEGMENT} flex-auto flex-wrap justify-between`}
+                  role="group"
+                  aria-label="音源"
+                >
+                  {LIBRARY_SOURCES.map((source) => {
+                    const selected =
+                      source.route === 'library'
+                        ? src === 'server' && sub === source.sub
+                        : src === source.route
+                    return (
+                      <button
+                        key={source.id}
+                        className={selected ? 'active' : ''}
+                        aria-pressed={selected}
+                        title={source.id === 'local' ? '这台电脑打开的音频文件' : undefined}
+                        onClick={() => {
+                          setSub(source.sub)
+                          if (source.route === 'library' && focus) {
+                            navigate({
+                              name: 'library',
+                              focus,
+                              source:
+                                source.sub === 1 ? 'local' : source.sub === 2 ? 'remote' : undefined
+                            })
+                          } else navigate({ name: source.route })
+                          openEntry('')
+                        }}
+                      >
+                        {source.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
             </div>
-          ) : null}
+          </div>
 
-          <div className="lib-tools items-center flex flex-none gap-0.5 ml-[auto]">
+          <div className="lib-tools ml-auto flex min-h-7 flex-none items-center gap-0.5">
             {!localEmpty && !isFacetIndex && src !== 'radio' ? (
               <div
                 ref={sortRef}
@@ -2034,17 +2045,20 @@ export function PlaylistsPane({
         }
       />
       <div className="pl-bar items-center flex flex-none flex-wrap gap-2">
-        <input
-          type="search"
-          aria-label="查找歌单"
-          placeholder="查找歌单"
-          value={playlistSearch}
-          onChange={(event) => {
-            setPlaylistSearch(event.target.value)
-            setSelected(new Set())
-          }}
-          className="bg-surface-2 text-ink border-line rounded-md border px-3 py-1.5 text-ui w-full max-w-72"
-        />
+        <div className="field-search h-9 w-full min-w-0 max-w-72">
+          <Icon name="i-search" />
+          <input
+            type="search"
+            className="text-ui"
+            aria-label="查找歌单"
+            placeholder="查找歌单"
+            value={playlistSearch}
+            onChange={(event) => {
+              setPlaylistSearch(event.target.value)
+              setSelected(new Set())
+            }}
+          />
+        </div>
         {selected.size ? (
           <div className="pl-selbar items-center flex flex-none gap-2 mr-auto">
             <span className="text-ink-2 text-label whitespace-nowrap">

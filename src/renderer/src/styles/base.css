@@ -400,13 +400,26 @@ html[data-form='mini'] body {
   width: 100%;
 }
 
+/* 所有页面都保留相同的滚动条宽度，有无溢出时页头都不会左右移动。 */
+.normal-body > .page-keep {
+  scrollbar-gutter: stable;
+}
+
 /* 音乐模式内容列统一 1280px 居中；滚动层（page-keep）保持全宽。
    width:100% 不能省：flex 列容器交叉轴上的 auto 外边距会取代 stretch，
    没有显式宽度时会把内容列压成 fit-content（设置页曾因此只有 637px）。 */
 .normal-body > .page-keep > .content {
+  display: none;
+  flex-direction: column;
+  gap: calc(var(--spacing) * 3.5);
   width: 100%;
   max-width: 1280px;
   margin-inline: auto;
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 6.5) calc(var(--spacing) * 1.5);
+}
+
+.normal-body > .page-keep > .content.on {
+  display: flex;
 }
 
 .page-keep[data-hidden='true'] {

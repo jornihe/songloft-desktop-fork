@@ -13,6 +13,7 @@
 | `POST /music-source/prepare`    | `{ "id": "平台曲目ID" }` | `{ "songId": 123 }`                                 |
 | `GET /music-source/daily`       | 无                      | `{ "playlistId": 456 }`，暂无歌单时返回 `null` 值   |
 | `POST /music-source/roam`       | `{ "excludeSongIds": [123] }` | `{ "songIds": [456, 789] }`，暂无推荐时返回空数组 |
+| `POST /music-source/artist-portraits` | `{ "names": ["李宗盛"] }` | `{ "portraits": [{ "name": "李宗盛", "url": "https://example.org/artist.jpg" }] }` |
 
 `search` 和 `daily` 分别声明在线搜索和每日推荐能力。`search` 为 `true` 时实现搜索和准备曲目接口。`daily` 为 `true` 时实现日推接口。发现接口可在平台账号尚未登录时返回能力，具体操作用 HTTP 401 和 `{ "error": "login_required" }` 提示进入插件登录。
 
@@ -21,3 +22,5 @@
 每日推荐返回当前 SongLoft 账号可见的普通歌单 ID。插件负责生成、更新或同步该歌单，桌面端用标准歌单页面打开它。旧版网易云插件继续使用现有接口。
 
 `roam: true` 表示支持漫游。插件按自己的推荐顺序返回下一批已经登记的网络歌曲 ID，每批最多 10 首，并尽量避开客户端传入的近期歌曲 ID。首次开始以及播到队尾时，桌面端会向所选插件请求一批歌曲。
+
+能力声明中的 `artistPortraits: true` 表示支持艺术家头像。每批最多 6 个名称，响应中的 `name` 对应请求原文，`url` 是艺术家头像的 HTTPS 地址。没有可信匹配时省略该名称。

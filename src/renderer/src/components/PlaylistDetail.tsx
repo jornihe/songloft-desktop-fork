@@ -493,11 +493,7 @@ export function PlaylistDetail({
     /* 滚动层=App.tsx 的 page-keep.lib-outer（全宽顶到视口右缘，滚动条贴窗缘）；
          本根只做 1280px 内容列 + min-h-full，内容（头部/工具栏/列表/页脚）自然长高，
          由外层统一滚——列表根用 flow 形态不再自带滚动（见 LibraryList 的 flow 注释）。 */
-    <div
-      ref={paneRef}
-      className="content on min-h-full relative px-7.5 py-6.5"
-      data-pane="pl-detail"
-    >
+    <div ref={paneRef} className="content on min-h-full relative" data-pane="pl-detail">
       <div className="pd-head items-start flex flex-none gap-3.5">
         <Tooltip content="点击更换封面">
           <button
@@ -597,10 +593,17 @@ export function PlaylistDetail({
         </div>
       </div>
 
-      <div className="pd-bar h-6 items-center flex flex-none gap-2">
-        <label className="field-search w-[172px]">
+      <div className="pd-bar flex min-h-9 flex-none flex-wrap items-center gap-2">
+        <label className="field-search h-9 w-full min-w-0 max-w-72">
           <Icon name="i-search" />
-          <input placeholder="搜索歌名 / 歌手" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input
+            type="search"
+            className="text-ui"
+            placeholder="搜索歌名 / 歌手"
+            aria-label="在歌单中搜索"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
         </label>
         <div className="pd-tools items-center flex flex-none gap-0.5 ml-[auto]">
           <div ref={sortRef} className={`sortdd flex-none relative${sortOpen ? ' open' : ''}`}>

@@ -1899,7 +1899,8 @@
   .ext-scroll::-webkit-scrollbar,
   .lib-outer::-webkit-scrollbar,
   .rsm-body::-webkit-scrollbar,
-  .home-outer::-webkit-scrollbar {
+  .home-outer::-webkit-scrollbar,
+  .normal-body > .page-keep::-webkit-scrollbar {
     width: 10px;
   }
   .ext-scroll::-webkit-scrollbar-track:hover,

@@ -18,6 +18,7 @@ export type MusicSource = {
   search: boolean
   daily: boolean
   roam?: boolean
+  artistPortraits?: boolean
 }
 
 export type OnlineTrack = {
@@ -40,7 +41,8 @@ export const LEGACY_NETEASE_SOURCE: MusicSource = {
   protocol: 'netease-legacy',
   search: true,
   daily: true,
-  roam: true
+  roam: true,
+  artistPortraits: true
 }
 
 function route(source: Pick<MusicSource, 'entryPath'>): string {
@@ -70,6 +72,7 @@ export async function discoverMusicSource(
       search?: boolean
       daily?: boolean
       roam?: boolean
+      artistPortraits?: boolean
     }>(route(identity), { signal, timeoutMs: 2500, serviceLoginError: 'login_required' })
     if (
       capabilities?.version === 1 &&
@@ -80,12 +83,28 @@ export async function discoverMusicSource(
         protocol: 'music-source',
         search: capabilities.search === true,
         daily: capabilities.daily === true,
-        ...(capabilities.roam === true ? { roam: true } : {})
+        ...(capabilities.roam === true ? { roam: true } : {}),
+        ...(capabilities.artistPortraits === true ? { artistPortraits: true } : {})
       }
   } catch {
     signal.throwIfAborted()
   }
   return plugin.entryPath === NETEASE_PLUGIN ? { ...LEGACY_NETEASE_SOURCE, ...identity } : null
+}
+
+export async function getArtistPortraits(client: ApiClient, source: MusicSource, names: string[]) {
+  const response = await client.request<{ portraits?: { name: string; url: string }[] }>(
+    route(source) + '/artist-portraits',
+    { method: 'POST', body: { names }, timeoutMs: 6500, serviceLoginError: 'login_required' }
+  )
+  return new Map(
+    (Array.isArray(response?.portraits) ? response.portraits : [])
+      .filter(
+        ({ name, url }) =>
+          names.includes(name) && typeof url === 'string' && /^https:\/\//i.test(url)
+      )
+      .map(({ name, url }) => [name, url] as const)
+  )
 }
 
 export function onlineTrackKey({ source, track }: OnlineTrackRef): string {

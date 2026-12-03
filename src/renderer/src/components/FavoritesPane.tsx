@@ -60,7 +60,7 @@ class FavoritesBoundary extends Component<
     if (!this.state.failed) return this.props.children
     return (
       <section className="content on min-h-full" data-pane="liked">
-        <h1 className="vh-title text-head font-bold text-ink">{this.props.title}</h1>
+        <PageHeading title={this.props.title} />
         <p className="text-ink-3 text-ui" role="alert">
           收藏页加载失败。
         </p>

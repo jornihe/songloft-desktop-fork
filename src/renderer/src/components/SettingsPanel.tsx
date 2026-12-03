@@ -46,6 +46,7 @@ import { useClientUpdate } from '@/state/useClientUpdate'
 import { useSettings } from '@/state/useSettings'
 import { toast } from '@/state/useToasts'
 import { Icon } from './ui/Icon'
+import { PageHeading } from './ui/PageHeading'
 import { Select, type SelectOption } from './ui/Select'
 import { Slider } from './ui/Slider'
 import { StatRow } from './ui/StatRow'
@@ -2165,9 +2166,7 @@ export function SettingsPane({
 
   return (
     <div className="content on flex min-h-0 min-w-0 flex-1 relative" data-pane="settings">
-      <div className="set-head flex flex-none items-center">
-        <div className="text-ink text-head font-bold tracking-[.2px]">设置</div>
-      </div>
+      <PageHeading title="设置" />
       <div id="page-settings" className="set-page relative flex min-h-0 flex-1">
         <div className="set-nav [&_.n.sub]:font-normal [&_.n.sub]:text-label [&_.n.sub]:text-ink-2 [&_.n.active]:bg-accent-soft [&_.n.active]:text-accent [&_.n.active]:font-semibold [&_.n:not(.active):hover]:bg-surface-2 [&_.n:not(.active):hover]:text-ink [&_.n]:font-medium [&_.n]:transition-colors [&_.n]:duration-150 [&_.n]:items-center [&_.n]:text-ink [&_.n]:flex [&_.n]:text-ui [&_.n]:gap-2 [&_.n]:px-2.5 [&_.n]:py-[7px] [&_.n]:rounded-md [&_.n_.icon]:h-3.5 [&_.n_.icon]:w-3.5 flex flex-col flex-none pr-2 w-[124px]">
           <nav

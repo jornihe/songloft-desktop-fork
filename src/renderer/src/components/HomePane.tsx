@@ -16,6 +16,7 @@ import { FAVORITE_PLAYLIST_ID, regularPlaylists, usePlaylists } from '@/state/us
 import type { NativeRoute } from '@/state/useUi'
 import { Icon } from './ui/Icon'
 import { CoverImg } from './ui/CoverImg'
+import { ArtistAvatar } from './ui/ArtistAvatar'
 import { PageHeading } from './ui/PageHeading'
 import { MusicSourceSelect } from './MusicSourceSelect'
 
@@ -85,10 +86,14 @@ function OverviewItem({
         onClick={onClick}
         data-tip={name}
       >
-        <span className="home-preview-art">
-          <Icon name={icon} />
-          {cover ? <CoverImg raw={cover} width={layout === 'artists' ? 256 : 420} /> : null}
-        </span>
+        {layout === 'artists' ? (
+          <ArtistAvatar name={name} width={256} className="home-preview-art" />
+        ) : (
+          <span className="home-preview-art">
+            <Icon name={icon} />
+            {cover ? <CoverImg raw={cover} width={420} /> : null}
+          </span>
+        )}
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-ink truncate text-ui font-semibold">{name}</span>
           {meta ? <span className="text-ink-3 truncate text-label">{meta}</span> : null}
@@ -227,13 +232,12 @@ export function HomePane({
     [playlists]
   )
   const artists = useMemo(() => {
-    const played = new Map<string, { name: string; cover?: string; songIds: number[] }>()
+    const played = new Map<string, { name: string; songIds: number[] }>()
     for (const song of recent) {
       if (!song.artist?.trim() || song.type === 'radio') continue
       const existing = played.get(song.artist)
       played.set(song.artist, {
         name: song.artist,
-        cover: existing?.cover || coverOf(song),
         songIds: [...(existing?.songIds ?? []), song.id]
       })
     }
@@ -393,11 +397,10 @@ export function HomePane({
           empty="暂无播放记录"
           more={() => onNavigate(artistsRoute)}
         >
-          {artists.map(({ name, cover, songIds }) => (
+          {artists.map(({ name, songIds }) => (
             <OverviewItem
               key={name}
               name={name}
-              cover={cover}
               icon="i-user"
               layout="artists"
               onClick={() => onNavigate({ name: 'artist', artist: name, songIds })}

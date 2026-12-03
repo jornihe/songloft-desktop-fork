@@ -16,6 +16,7 @@ import { usePlaylists } from '@/state/usePlaylists'
 import { LibraryList } from './LibraryCore'
 import { menuKeys, ptRect, useRmenu, type RmenuState } from './rmenu'
 import { Icon } from './ui/Icon'
+import { PageHeading } from './ui/PageHeading'
 import { toast } from '@/state/useToasts'
 
 type RemoteQueue = ReturnType<typeof useRemotePlayback.getState>['queue']
@@ -187,11 +188,44 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
   }, [choose, targetKey, targets])
 
   return (
-    <section className="flex min-w-0 flex-col gap-4 px-5 py-4" aria-label="远程播放">
-      <div>
-        <h1 className="text-title font-bold text-ink">远程播放</h1>
-        <p className="mt-1 text-ui text-ink-3">{queue.length} 首歌曲</p>
-      </div>
+    <section className="content on min-w-0 min-h-full" data-pane="remote" aria-label="远程播放">
+      <PageHeading
+        title="远程播放"
+        subtitle={`${queue.length} 首歌曲`}
+        actions={
+          <>
+            <button
+              type="button"
+              className="btn-soft"
+              disabled={searching || busy}
+              onClick={() => {
+                void refreshDlna(true)
+                setSpeakerRefresh((value) => value + 1)
+              }}
+            >
+              <Icon name="i-refresh" />
+              {searching ? '正在搜索…' : '重新搜索'}
+            </button>
+            <button
+              className="btn-solid"
+              type="button"
+              disabled={busy || !target || !queue.length}
+              onClick={() => {
+                if (target) void start(target, 0, queue, selectedPlaylist?.id)
+              }}
+            >
+              <Icon name="i-play" />
+              {busy
+                ? '正在处理…'
+                : selectedPlaylist
+                  ? '播放歌单'
+                  : showRecent
+                    ? '播放列表'
+                    : '播放队列'}
+            </button>
+          </>
+        }
+      />
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor="remote-output" className="text-ui text-ink-2">
           输出设备
@@ -210,34 +244,6 @@ export function RemotePlaybackPane({ active }: { active: boolean }) {
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          className="ext-btn"
-          disabled={searching || busy}
-          onClick={() => {
-            void refreshDlna(true)
-            setSpeakerRefresh((value) => value + 1)
-          }}
-        >
-          {searching ? '正在搜索…' : '重新搜索'}
-        </button>
-        <button
-          className="btn-solid"
-          type="button"
-          disabled={busy || !target || !queue.length}
-          onClick={() => {
-            if (target) void start(target, 0, queue, selectedPlaylist?.id)
-          }}
-        >
-          <Icon name="i-play" />
-          {busy
-            ? '正在处理…'
-            : selectedPlaylist
-              ? '播放歌单'
-              : showRecent
-                ? '播放列表'
-                : '播放队列'}
-        </button>
       </div>
       {session ? (
         <div
