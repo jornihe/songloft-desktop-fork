@@ -115,14 +115,17 @@ export function ArtistAvatar({
         }
       })
     }
-    const observer = new IntersectionObserver((entries) => {
-      const nextVisible = entries.at(-1)?.isIntersecting ?? false
-      if (visible === nextVisible) return
-      visible = nextVisible
-      clearTimeout(timer)
-      retries = 0
-      load()
-    })
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const nextVisible = entries.at(-1)?.isIntersecting ?? false
+        if (visible === nextVisible) return
+        visible = nextVisible
+        clearTimeout(timer)
+        retries = 0
+        load()
+      },
+      { rootMargin: '160px 0px' }
+    )
     observer.observe(element)
     return () => {
       visible = false
@@ -138,8 +141,8 @@ export function ArtistAvatar({
       data-artist-avatar
       className={`bg-surface-2 text-ink-3 relative grid shrink-0 place-items-center overflow-hidden rounded-full ${className}`}
     >
-      <Icon name="i-user" className="h-1/3 max-h-9 w-1/3 max-w-9" />
-      {url ? <CoverImg raw={url} width={width} /> : null}
+      <Icon name="i-artist-silhouette" className="h-1/2 max-h-12 w-1/2 max-w-12" />
+      {url ? <CoverImg raw={url} width={width} loading="eager" /> : null}
     </span>
   )
 }

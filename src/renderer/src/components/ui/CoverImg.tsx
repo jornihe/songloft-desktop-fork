@@ -26,11 +26,13 @@ import { useAuth } from '@/state/useAuth'
 export function CoverImg({
   raw,
   width,
-  fit = 'cover'
+  fit = 'cover',
+  loading = 'lazy'
 }: {
   raw: string | null | undefined
   width?: number
   fit?: 'cover' | 'contain'
+  loading?: 'eager' | 'lazy'
 }) {
   const baseUrl = useAuth((s) => s.client?.getMediaBaseUrl() ?? s.baseUrl ?? '')
   const accessToken = useAuth((s) => s.accessToken)
@@ -51,7 +53,7 @@ export function CoverImg({
     <img
       src={src}
       alt=""
-      loading="lazy"
+      loading={loading}
       /* 解码放到别的线程：一页几十张封面同时解码会顶住主线程（滚动时最明显） */
       decoding="async"
       draggable={false}
