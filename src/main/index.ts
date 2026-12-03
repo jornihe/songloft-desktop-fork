@@ -107,6 +107,13 @@ import {
   setWindowLoginLock
 } from './window-form'
 
+// 启动器或测试进程可能先退出并关闭日志管道。日志写入失败由流处理，避免触发主进程异常弹窗。
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', () => {
+    // 输出目标已不可写，跳过这条日志。
+  })
+}
+
 /**
  * ★ Linux 桌面集成身份（Wayland 的 app_id / X11 的 WM_CLASS）。
  *
