@@ -32,6 +32,7 @@ import { useAuth } from '@/state/useAuth'
 import { useDlna } from '@/state/dlna'
 import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
+import { PlaybackDivider, PlaybackFavorite } from './PlaybackFavorite'
 
 const ICON_BTN =
   'icon-btn [&_.icon]:h-[15px] [&_.icon]:w-[15px] text-ink-2 grid duration-150 h-6.5 hover:bg-surface-2 hover:text-ink place-items-center rounded-md transition-all w-6.5'
@@ -1141,7 +1142,7 @@ export function BigScreen({
                     <Icon name={MODES[mode].icon} />
                   </button>
                 </Tooltip>
-                <span aria-hidden="true" className="bg-line mx-1 h-4 w-px"></span>
+                <PlaybackDivider />
               </div>
               <Tooltip content="上一首">
                 <button className={ICON_BTN} onClick={onPrev}>
@@ -1162,22 +1163,7 @@ export function BigScreen({
                   <Icon name="i-next" />
                 </button>
               </Tooltip>
-              {liked !== undefined && onLike ? (
-                <div className="absolute left-full ml-1.5 flex items-center gap-1.5">
-                  <span aria-hidden="true" className="bg-line mx-1 h-4 w-px"></span>
-                  <Tooltip content={liked ? '取消收藏' : '收藏'}>
-                    <button
-                      type="button"
-                      className={`${ICON_BTN} heart [&.on]:text-accent [&.on_.icon]:fill-current${liked ? ' on' : ''}`}
-                      aria-label="收藏歌曲"
-                      aria-pressed={liked}
-                      onClick={onLike}
-                    >
-                      <Icon name="i-heart" />
-                    </button>
-                  </Tooltip>
-                </div>
-              ) : null}
+              <PlaybackFavorite liked={liked} onLike={onLike} className={ICON_BTN} />
             </div>
             <div className="ctrl-right items-end flex flex-col gap-[3px] pl-10">
               {/* 时间行：已播 b 加粗 ink-2；总时长 2026-11-28 用户定稿从 ink-3 提到 ink-2 ——

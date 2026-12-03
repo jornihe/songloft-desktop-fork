@@ -12,6 +12,7 @@ import { formatDuration, sec } from '@/lib/format'
 import { useDlna } from '@/state/dlna'
 import { usePlayer } from '@/state/usePlayer'
 import type { Track } from '@/lib/data'
+import { PlaybackDivider, PlaybackFavorite } from './PlaybackFavorite'
 
 export const MODES = [
   { icon: 'i-shuffle', title: '随机' },
@@ -179,8 +180,8 @@ export function PlayerBar({
         onSeek={seek}
         onSeekBy={seekBy}
       />
-      <div className="ctrl-row [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[1fr_auto_1fr] h-14 pb-0 pt-1.5 px-4">
-        <div className="ctrl-left items-center flex gap-2.5 min-w-0">
+      <div className="ctrl-row @container [&_.icon-btn]:h-6.5 [&_.icon-btn]:w-6.5 items-center grid gap-3 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] h-14 pb-0 pt-1.5 px-4">
+        <div className="ctrl-left items-center flex gap-2.5 min-w-0 pr-10">
           {expandable ? <Tooltip content="点击进入大屏">{thumb}</Tooltip> : thumb}
           <div className="meta [&_.artist]:text-ink-3 [&_.artist]:text-ui [&_.artist]:overflow-hidden [&_.artist]:text-ellipsis [&_.artist]:whitespace-nowrap [&_.song]:text-ink [&_.song]:text-body [&_.song]:font-semibold [&_.song]:overflow-hidden [&_.song]:text-ellipsis [&_.song]:whitespace-nowrap min-w-0">
             <div className="song">{track.title}</div>
@@ -200,24 +201,16 @@ export function PlayerBar({
               )}
             </div>
           </div>
-          {liked !== undefined && onLike ? (
-            <Tooltip content="喜欢">
-              <button
-                className={`icon-btn heart ${ICON_BTN} [&.on]:text-accent [&.on_.icon]:fill-current${liked ? ' on' : ''}`}
-                onClick={onLike}
-              >
-                <Icon name="i-heart" />
+        </div>
+        <div className="ctrl-mid relative flex items-center gap-1.5">
+          <div className="absolute right-full mr-1.5 flex items-center gap-1.5">
+            <Tooltip content="点击轮换：随机→列表循环→单曲循环">
+              <button className={ICON_BTN} onClick={onMode}>
+                <Icon name={MODES[mode].icon} />
               </button>
             </Tooltip>
-          ) : null}
-        </div>
-        <div className="ctrl-mid [&_.divider]:bg-line [&_.divider]:h-4 [&_.divider]:mx-1 [&_.divider]:my-0 [&_.divider]:w-[1px] items-center flex gap-1.5">
-          <Tooltip content="点击轮换：随机→列表循环→单曲循环">
-            <button className={ICON_BTN} onClick={onMode}>
-              <Icon name={MODES[mode].icon} />
-            </button>
-          </Tooltip>
-          <span className="divider"></span>
+            <PlaybackDivider />
+          </div>
           <Tooltip content="上一首">
             <button className={ICON_BTN} onClick={onPrev}>
               <Icon name="i-prev" />
@@ -237,12 +230,13 @@ export function PlayerBar({
               <Icon name="i-next" />
             </button>
           </Tooltip>
+          <PlaybackFavorite liked={liked} onLike={onLike} className={ICON_BTN} />
         </div>
-        <div className="ctrl-right items-end flex flex-col gap-[3px]">
+        <div className="ctrl-right items-end flex flex-col gap-[3px] pl-10">
           <div className="time [&_b]:text-ink-2 [&_b]:font-semibold text-ink-3 text-ui whitespace-nowrap">
             <b>{formatDuration(position)}</b> / {formatDuration(duration)}
           </div>
-          <div className="ctrl-right-actions items-center flex gap-1">
+          <div className="ctrl-right-actions flex max-w-full items-center gap-1 @max-[480px]:gap-0.5">
             <Tooltip
               content={dlnaCasting ? `正在投送到「${dlnaDeviceName}」，点击更换` : 'DLNA 投放'}
             >
