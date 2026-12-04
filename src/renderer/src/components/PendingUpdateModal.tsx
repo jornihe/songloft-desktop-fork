@@ -21,7 +21,7 @@ import { Icon } from './ui/Icon'
 import { StatRow } from './ui/StatRow'
 
 export function PendingUpdateModal() {
-  const pending = useClientUpdate((s) => s.pending)
+  const pending = useClientUpdate((s) => (s.pendingPromptOpen ? s.pending : null))
   const installing = useClientUpdate((s) => s.installing)
   const install = useClientUpdate((s) => s.installPending)
   const dismiss = useClientUpdate((s) => s.dismissPending)

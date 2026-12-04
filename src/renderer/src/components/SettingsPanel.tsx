@@ -39,6 +39,7 @@ import {
 } from '@/api/endpoints'
 import type { ApiClient } from '@/api/client'
 import { formatBytes, formatCount, formatDate, formatRelative, formatVersion } from '@/lib/format'
+import { AUTO_UPDATE_INTERVAL_MS } from '@/lib/update-background'
 import { themes } from '@/lib/data'
 import { requireClient, tryClient, useAuth } from '@/state/useAuth'
 import { isMetadataRefreshRunning, isScanRunning, useLibrary } from '@/state/useLibrary'
@@ -59,6 +60,7 @@ import {
   CLIENT_CACHE_LIMIT_MAX,
   CLIENT_CACHE_LIMIT_MIN,
   CLIENT_CACHE_PRESETS,
+  UPDATE_MODE_VALUES,
   clampCacheLimit
 } from '@shared/ui-settings'
 import { isNewerVersion } from '@shared/version'
@@ -416,9 +418,9 @@ const LOSSY_FORMATS = new Set(['mp3', 'm4a', 'ogg'])
  * 差别只靠 desc 说清。
  */
 const UPDATE_MODE_OPTS = [
-  { value: 0, label: '仅检查更新', desc: '启动时查一次，有新版本才提示' },
-  { value: 1, label: '禁止更新', desc: '暂停客户端的检查、下载和安装提示' },
-  { value: 2, label: '自动更新', desc: '自动检查并下载新版，下载完成后提示安装' }
+  { value: 0, label: '检查更新', desc: '启动时查一次，有新版本才提示' },
+  { value: 1, label: '禁止更新', desc: '暂停服务端和客户端的更新检查' },
+  { value: 2, label: '自动更新', desc: '自动检查两端，有新版时显示安装入口' }
 ] as const satisfies readonly SelectOption[]
 const LOG_LEVEL_OPTS = [
   { value: 0, label: '警告' },
@@ -906,6 +908,49 @@ function channelLabel(channel: string): string {
   return channel || '未知通道'
 }
 
+function useAvailableServerUpdate(enabled: boolean, backendVersion: string | null): string {
+  const client = useAuth((s) => s.client)
+  const [result, setResult] = useState<{
+    client: ApiClient
+    current: string | null
+    latest: string
+  } | null>(null)
+  useEffect(() => {
+    if (!enabled || !client) return
+    let active = true
+    let checking = false
+    const check = async () => {
+      if (checking) return
+      checking = true
+      try {
+        const proxy = await getGithubProxy(client).catch(() => '')
+        if (!active) return
+        const update = await checkServerUpgrade(client, proxy)
+        if (active) {
+          const latest = update.has_update
+            ? update.latest_version || update.updates[0]?.version || ''
+            : ''
+          setResult({ client, current: backendVersion, latest })
+        }
+      } catch {
+        // 后台检查失败时继续使用这台服务器最近一次确认的版本。
+      } finally {
+        checking = false
+      }
+    }
+    void check()
+    const timer = window.setInterval(() => void check(), AUTO_UPDATE_INTERVAL_MS)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [enabled, client, backendVersion])
+
+  return enabled && result?.client === client && result.current === backendVersion
+    ? result.latest
+    : ''
+}
+
 /**
  * 服务端升级。
  *
@@ -1361,6 +1406,19 @@ export function SettingsPane({
   const [proxyDraft, setProxyDraft] = useState('')
   /* —— 关于分区：本机运行信息（版本号、许可行共用） —— */
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const updateMode = UPDATE_MODE_VALUES[settings.updateMode]
+  const checkManually = updateMode === 'check'
+  const automaticUpdates = updateMode === 'download'
+  const serverUpdateVersion = useAvailableServerUpdate(automaticUpdates && loggedIn, backendVersion)
+  const clientCheck = useClientUpdate((s) => s.check)
+  const clientPending = useClientUpdate((s) => s.pending)
+  const clientDownloaded = useClientUpdate((s) => s.file)
+  const clientDownloading = useClientUpdate((s) => s.downloading)
+  const clientInstalling = useClientUpdate((s) => s.installing)
+  const clientUpdateVersion =
+    clientPending?.version ?? (clientCheck?.asset ? clientCheck.latestTag : '')
+  const showClientInstall =
+    automaticUpdates && isNewerVersion(clientUpdateVersion, appInfo?.version ?? '')
   /** 两个更新弹窗：客户端更新状态在 useClientUpdate，服务端升级在弹窗内部 */
   const [clientUpdateOpen, setClientUpdateOpen] = useState(false)
   const [serverUpgradeOpen, setServerUpgradeOpen] = useState(false)
@@ -2039,6 +2097,13 @@ export function SettingsPane({
       return
     }
     setServerUpgradeOpen(true)
+  }
+  const openClientUpdate = (): void => {
+    if (showClientInstall && (clientPending || clientDownloaded)) {
+      void useClientUpdate.getState().installPending()
+      return
+    }
+    setClientUpdateOpen(true)
   }
 
   const exportLogs = (): void => {
@@ -3526,28 +3591,50 @@ export function SettingsPane({
                       <span className="sr-val">
                         {backendVersion ? formatVersion(backendVersion) : '—'}
                       </span>
-                      <button className="lib-primary sm" onClick={openServerUpgrade}>
-                        检查更新
-                      </button>
+                      {checkManually || serverUpdateVersion ? (
+                        <button
+                          className="lib-primary sm"
+                          aria-label={checkManually ? '检查服务端更新' : '安装服务端更新'}
+                          title={
+                            serverUpdateVersion
+                              ? `安装 ${formatVersion(serverUpdateVersion)}`
+                              : undefined
+                          }
+                          onClick={openServerUpgrade}
+                        >
+                          {checkManually ? '检查更新' : '安装'}
+                        </button>
+                      ) : null}
                     </div>
                   </Row>
                 ) : null}
                 <Row title="客户端版本" sub="更新来源 · jornihe/songloft-desktop-fork">
                   <div className="sr-ctl">
                     <span className="sr-val">{appInfo ? formatVersion(appInfo.version) : '—'}</span>
-                    <button
-                      className="lib-primary sm"
-                      disabled={settings.updateMode === 1}
-                      onClick={() => setClientUpdateOpen(true)}
-                    >
-                      检查更新
-                    </button>
+                    {checkManually || showClientInstall ? (
+                      <button
+                        className="lib-primary sm"
+                        aria-label={checkManually ? '检查客户端更新' : '安装客户端更新'}
+                        title={
+                          showClientInstall
+                            ? `安装 ${formatVersion(clientUpdateVersion)}`
+                            : undefined
+                        }
+                        disabled={showClientInstall && (clientDownloading || clientInstalling)}
+                        onClick={openClientUpdate}
+                      >
+                        {checkManually ? '检查更新' : '安装'}
+                      </button>
+                    ) : null}
                   </div>
                 </Row>
-                <Row title="客户端更新方式" sub="自动更新会在后台下载新版，下载完成后提示安装">
+                <Row
+                  title="更新方式"
+                  sub="自动更新时，两端有新版才显示安装。客户端会先在后台下载安装包。"
+                >
                   <div className="sr-ctl">
                     <Select
-                      label="客户端更新方式"
+                      label="更新方式"
                       value={settings.updateMode}
                       options={UPDATE_MODE_OPTS}
                       onChange={set('updateMode')}

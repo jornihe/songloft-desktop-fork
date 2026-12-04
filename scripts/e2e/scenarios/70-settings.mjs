@@ -101,9 +101,9 @@ export default {
     {
       id: 'client-update-mode-options',
       title: '客户端更新方式的三项在视口内都可以点击',
-      run: "window.__t.clickLabel('客户端更新方式')",
+      run: "window.__t.clickLabel('更新方式')",
       probe:
-        "(() => { const options = [...document.querySelectorAll('[role=listbox][aria-label=客户端更新方式] [role=option]')]; return options.map(o => o.querySelector('.sel-lb')?.textContent).join('|') === '仅检查更新|禁止更新|自动更新' && options.every(o => { const r = o.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('[role=option]') === o }) })()",
+        "(() => { const options = [...document.querySelectorAll('[role=listbox][aria-label=更新方式] [role=option]')]; return options.map(o => o.querySelector('.sel-lb')?.textContent).join('|') === '检查更新|禁止更新|自动更新' && options.every(o => { const r = o.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('[role=option]') === o }) })()",
       expect: { probe: isTrue() }
     },
     {

@@ -59,6 +59,7 @@ interface ClientUpdateState {
    *   这里只是那份记录在界面上的投影。
    */
   pending: PendingClientUpdate | null
+  pendingPromptOpen: boolean
   /**
    * 正在拉起安装程序（「立即更新 / 立即安装」）。
    *
@@ -67,6 +68,7 @@ interface ClientUpdateState {
   installing: boolean
 
   checkNow(): Promise<void>
+  recordCheck(check: ClientUpdateCheck): void
   download(options?: { promptInstall?: boolean }): Promise<void>
   cancel(): void
   revealFile(): Promise<void>
@@ -108,6 +110,7 @@ export const useClientUpdate = create<ClientUpdateState>((set, get) => ({
   file: null,
   downloadError: null,
   pending: null,
+  pendingPromptOpen: false,
   installing: false,
 
   async checkNow() {
@@ -115,17 +118,19 @@ export const useClientUpdate = create<ClientUpdateState>((set, get) => ({
     set({ checking: true, error: null })
     try {
       const check = await window.songloft.app.checkClientUpdate(await readProxies())
-      // 已下好的安装包只对「当时那个版本」有意义：查到了别的版本就别再把它摆出来
-      // （文件仍在更新目录里，用户自己去拿就是了）
-      set((state) => ({
-        check,
-        file: state.check && state.check.latestTag === check.latestTag ? state.file : null
-      }))
+      get().recordCheck(check)
     } catch (err) {
       set({ error: updateError(err, '检查更新失败') })
     } finally {
       set({ checking: false })
     }
+  },
+
+  recordCheck(check) {
+    set((state) => ({
+      check,
+      file: state.check?.latestTag === check.latestTag ? state.file : null
+    }))
   },
 
   async download({ promptInstall = false } = {}) {
@@ -185,7 +190,9 @@ export const useClientUpdate = create<ClientUpdateState>((set, get) => ({
   async loadPending() {
     try {
       const pending = await window.songloft.app.pendingClientUpdate()
-      if (useSettings.getState().settings.updateMode !== 'off') set({ pending })
+      if (useSettings.getState().settings.updateMode !== 'off') {
+        set({ pending, pendingPromptOpen: pending !== null })
+      }
     } catch {
       // 启动时的辅助提示：读不到就当没有，绝不因为它冒错
     }
@@ -207,8 +214,8 @@ export const useClientUpdate = create<ClientUpdateState>((set, get) => ({
   },
 
   dismissPending() {
-    // 只关本次提示：记录仍在主进程里，下次启动还会再问一次
-    set({ pending: null })
+    // 只关提示，设置里的安装入口还能用。
+    set({ pendingPromptOpen: false })
   }
 }))
 

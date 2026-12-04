@@ -54,7 +54,7 @@ import {
   type SlotName
 } from './lib/route'
 import { trackOf } from './lib/track-of'
-import { planBackgroundUpdate } from './lib/update-background'
+import { AUTO_UPDATE_INTERVAL_MS, planBackgroundUpdate } from './lib/update-background'
 import { currentZoom } from './lib/use-free-drag'
 import { useGlobalShortcuts } from './lib/use-global-shortcuts'
 import { installAudioFocus } from './state/audio-focus'
@@ -139,12 +139,11 @@ const EMPTY_TRACK: Track = { title: '', artist: '', album: '', duration: '--:--'
 const PROTO_MODES: PlayMode[] = ['random', 'loop', 'single']
 
 /**
- * 启动时悄悄查一次**客户端**更新（「客户端更新方式」控制它）。
+ * 按照更新方式查询客户端的发布信息。
  *
  * 仅检查在启动时提示。自动更新在运行期间也定期检查，下载后复用待安装弹窗。
  *
- * **服务端不在这一条里**：服务端的升级要在服务器上动手，归连着服务器的人管 ——
- * 客户端不替他盯，设置里那颗「检查更新」就是给他用的。
+ * 服务端的可用版本单独在设置页读取，安装由用户确认。
  *
  * **全程静默**：没有新版本不说话、连不上也不说话 —— 启动时的后台动作不该冒泡成人要处理的
  * 东西。真有状况，去设置里点一次就知道原因。
@@ -168,19 +167,20 @@ async function checkUpdatesInBackground(): Promise<void> {
     window.songloft.app.info().catch(() => null)
   ])
 
-  const plan = planBackgroundUpdate(updateMode, release?.latestTag, info?.version)
-  if (!release || plan === 'skip' || useSettings.getState().settings.updateMode !== updateMode)
-    return
-
-  if (plan === 'download' && release.asset) {
+  if (!release || useSettings.getState().settings.updateMode !== updateMode) return
+  const plan = planBackgroundUpdate(updateMode, release.latestTag, info?.version)
+  if (updateMode === 'download') {
     const current = useClientUpdate.getState()
-    if (current.pending?.version === release.latestTag) return
-    if (current.check?.latestTag === release.latestTag && current.file) return
     if (current.downloading) return
-    useClientUpdate.setState({ check: release })
-    await useClientUpdate.getState().download({ promptInstall: true })
-    return
+    current.recordCheck(release)
+    if (plan === 'download' && release.asset) {
+      if (current.pending?.version === release.latestTag) return
+      if (current.check?.latestTag === release.latestTag && current.file) return
+      await current.download({ promptInstall: true })
+      return
+    }
   }
+  if (plan === 'skip') return
   pushToast(
     '客户端有新版本',
     'info',
@@ -470,12 +470,9 @@ export function App() {
     })
     const timer =
       updateMode === 'download'
-        ? window.setInterval(
-            () => {
-              void checkUpdatesInBackground().catch(() => undefined)
-            },
-            60 * 60 * 1000
-          )
+        ? window.setInterval(() => {
+            void checkUpdatesInBackground().catch(() => undefined)
+          }, AUTO_UPDATE_INTERVAL_MS)
         : undefined
     return () => {
       running = false

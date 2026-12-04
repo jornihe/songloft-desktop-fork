@@ -1,6 +1,8 @@
 import type { UpdateMode } from '@shared/ipc'
 import { isNewerVersion } from '@shared/version'
 
+export const AUTO_UPDATE_INTERVAL_MS = 60 * 60 * 1000
+
 /**
  * 启动时那次客户端更新检查该怎么处理。
  *
