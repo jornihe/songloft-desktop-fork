@@ -681,6 +681,10 @@ async function handlePlugins(req, res, path) {
     json(res, 200, { message: '已清理 0 个扩展的残留数据', cleaned: 0 })
   } else if (path === '/api/v1/jsplugins/registry/refresh' && method === 'POST') {
     void readJsonBody(req).then((body) => {
+      if (body?.force && body.page_size === 20) {
+        json(res, 200, { plugins: [], total: 0, warnings: ['订阅源：暂时无法连接'] })
+        return
+      }
       /*
        * 单源筛选（只给某个源）与聚合模式返回的东西**不一样**：
        *   · 聚合要跳过连不上的源，于是带一条 warnings —— 界面得把它显示出来，

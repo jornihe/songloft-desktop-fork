@@ -246,6 +246,8 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const [keyword, setKeyword] = useState('')
   const [search, setSearch] = useState('')
   const [sourceId, setSourceId] = useState('all')
+  const registryView = useMemo(() => ({ client, sourceId, search }), [client, sourceId, search])
+  const [loadedRegistryView, setLoadedRegistryView] = useState<typeof registryView | null>(null)
   const [sources, setSources] = useState<RegistrySource[]>([ALL_SOURCES])
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -274,6 +276,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const isAll = sourceId === 'all'
   const sourceUrl = isGithub || isAll ? '' : (activeSource.url ?? '')
   const sourceToken = isGithub || isAll ? '' : (activeSource.token ?? '')
+  const hasRegistryForView = loadedRegistryView === registryView
 
   const toDiscoveryCards = useCallback(
     (plugins: readonly GithubDiscoveryPlugin[]) =>
@@ -294,7 +297,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const { entries, githubCount } = useMemo(() => {
     if (isGithub) return { entries: toDiscoveryCards(discovered), githubCount: 0 }
     const installedPaths = new Set(installed.map((plugin) => plugin.entryPath))
-    const registry = registryEntries.map((entry) => {
+    const registry = (hasRegistryForView ? registryEntries : []).map((entry) => {
       if (!pluginsLoaded || installedPaths.has(entry.entryPath)) return entry
       return {
         ...entry,
@@ -315,13 +318,15 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     isAll,
     discovered,
     registryEntries,
+    hasRegistryForView,
     installed,
     pluginsLoaded,
     knownGithub,
     search,
     toDiscoveryCards
   ])
-  const total = registryTotal + githubCount
+  const total = (isGithub || hasRegistryForView ? registryTotal : 0) + githubCount
+  const loadingGithubResults = isAll && sideLoading
 
   /*
    * 商店已经算好的 has_update 回填管理页那张共享表：GitHub 发现不在管理页主动全量扫
@@ -346,6 +351,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
       if (append) setLoadingMore(true)
       else setLoading(true)
       setError(null)
+      setWarnings([])
       try {
         if (isGithub) {
           const res = await discoverGithub({
@@ -384,17 +390,23 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
             search,
             sourceUrl,
             sourceToken,
+            githubProxy,
             force
           })
           if (req !== reqRef.current) return
+          setWarnings(res.warnings)
+          if (res.total === 0 && res.warnings.length) {
+            setError('订阅源暂时没有返回扩展，可以重试。')
+            return
+          }
           const mapped = res.plugins.map(registryToStoreExt)
           const next = append ? [...entriesRef.current, ...mapped] : mapped
           entriesRef.current = next
           setRegistryEntries(next)
+          setLoadedRegistryView(registryView)
           setRegistryTotal(res.total)
           setPage(res.page)
           setHasMore(next.length < res.total)
-          setWarnings(res.warnings)
           setGithubNote('')
         }
       } catch (e: unknown) {
@@ -407,7 +419,16 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
         }
       }
     },
-    [search, sourceUrl, sourceToken, isGithub, githubProxy, githubToken, discoverGithub]
+    [
+      search,
+      sourceUrl,
+      sourceToken,
+      isGithub,
+      githubProxy,
+      githubToken,
+      discoverGithub,
+      registryView
+    ]
   )
 
   // GitHub 发现的凭据在服务端、开关在本机设置：Token 不回填到界面，只留末尾四位给弹窗显示
@@ -494,7 +515,8 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
   const sentinelRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const el = sentinelRef.current
-    if (!el || !hasMore || loading || loadingMore) return
+    if (!el || !hasMore || loading || loadingMore || error || (!isGithub && !hasRegistryForView))
+      return
     const io = new IntersectionObserver(
       (es) => {
         if (es.some((e) => e.isIntersecting)) void loadPage(page + 1, true)
@@ -503,7 +525,7 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     )
     io.observe(el)
     return () => io.disconnect()
-  }, [hasMore, loading, loadingMore, page, loadPage])
+  }, [hasMore, loading, loadingMore, error, isGithub, hasRegistryForView, page, loadPage])
 
   const doInstall = async (e: StoreExt) => {
     const api = useAuth.getState().client
@@ -634,7 +656,12 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
         </div>
         <div className="flex flex-none gap-1.5">
           <Tooltip content="重新读取商店列表">
-            <button className="ext-btn" disabled={loading} onClick={reload}>
+            <button
+              className="ext-btn"
+              aria-label="刷新扩展列表"
+              disabled={loading}
+              onClick={reload}
+            >
               <Icon name="i-refresh" />
               刷新
             </button>
@@ -689,7 +716,12 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
           GitHub 发现未能并入：{DISCOVERY_FAILURE_TEXT[sideFailure]}
         </div>
       ) : null}
-      {error ? (
+      {error && !isGithub && entries.length > 0 ? (
+        <div className="text-danger text-label" role="status">
+          部分扩展未能刷新。{error}
+        </div>
+      ) : null}
+      {error && (entries.length === 0 || isGithub) && !loadingGithubResults ? (
         <div className="text-ink-3 flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
           <Icon name="i-alert" className="text-danger h-6 w-6" />
           <div className="text-ui">商店加载失败</div>
@@ -698,7 +730,8 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
             重试
           </button>
         </div>
-      ) : loading ? (
+      ) : (loading && (entries.length === 0 || isGithub)) ||
+        (loadingGithubResults && entries.length === 0) ? (
         <div className="ext-grid flex-1 content-start pb-1" aria-hidden>
           {SKELS.map((w, i) => (
             <div className="ext-card ext-skel" key={i}>

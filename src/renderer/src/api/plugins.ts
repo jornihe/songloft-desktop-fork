@@ -519,6 +519,9 @@ export interface RegistryQuery {
   githubProxy?: string
 }
 
+// 服务端最多花 30 秒拉取订阅源，客户端还需给响应传输留出余量。
+const REGISTRY_REFRESH_TIMEOUT_MS = 35_000
+
 export function refreshRegistry(
   client: ApiClient,
   query: RegistryQuery = {}
@@ -532,6 +535,7 @@ export function refreshRegistry(
       warnings?: string[]
     }>('/jsplugins/registry/refresh', {
       method: 'POST',
+      timeoutMs: REGISTRY_REFRESH_TIMEOUT_MS,
       body: {
         all_sources: !query.sourceUrl,
         registry_url: query.sourceUrl ?? '',

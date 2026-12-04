@@ -93,6 +93,17 @@ export default {
       expect: { probe: exactly(0) }
     },
     {
+      id: 'store-refresh-preserves-list',
+      title: '订阅源暂时无法连接时保留已显示的商店卡片',
+      run: "window.__t.clickLabel('刷新扩展列表')",
+      probe: "window.__t.texts('[role=status]')",
+      expect: {
+        storeCards: exactly(4),
+        storeNames: containsAll('封面墙', '歌词补全'),
+        probe: containsAll('部分扩展未能刷新')
+      }
+    },
+    {
       id: 'source-menu',
       title: '来源下拉：全部 → GitHub 发现 → 各 URL 源',
       run: "window.__t.clickLabel('筛选订阅源')",
