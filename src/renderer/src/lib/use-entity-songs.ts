@@ -2,7 +2,7 @@
  * 歌手页 / 专辑页的数据入口（两页共用）。
  *
  * 两条来源：
- *   · 服务器曲库（默认）：一次 `GET /songs?artist=` / `?album=`，**不分页** ——
+ *   · 服务器曲库（默认）：按已知歌手署名或专辑请求，**不分页** ——
  *     歌手页的「M 张专辑 / 每张几首」必须来自完整集合，分页会让统计随滚动漂移。
  *     量级有界（`ARTIST_LIMIT` / `ALBUM_LIMIT`），真的超了由页脚如实写「仅显示前 N 首」。
  *   · 本机文件（免登录，或登录用户在本地档里点进来的）：内存里过滤 `useLocalFiles.songs`，
@@ -130,19 +130,24 @@ export function useEntitySongs(input: {
         return { songs: [...songsById.values()].slice(0, limit), total: songsById.size + remaining }
       })
       .then(async (result) => {
-        if (result.songs.length || !artist || token !== seqRef.current) return result
-        // 网络曲目的展示署名有时尚未进入艺术家索引。只接回署名吻合的歌曲。
+        if (!artist || token !== seqRef.current) return result
+        // A recent song can be missing from the artist index even if the
+        // other spelling already returned results. Keep the verified IDs.
+        const verified = new Map(result.songs.map((song) => [song.id, song]))
+        const missingIds = [...new Set(songIds)].filter((id) => !verified.has(id))
+        if (result.songs.length && !missingIds.length) return result
         const lookups = await Promise.allSettled([
-          getSongs(
-            client,
-            kind === 'artist' ? { limit, keyword: artist } : { limit, album: target }
-          ).then(({ songs }) => songs),
-          ...(songIds ?? []).map((id) =>
-            getSong(client, id, { timeoutMs: 5000 }).then((song) => [song])
-          )
+          ...(result.songs.length
+            ? []
+            : [
+                getSongs(
+                  client,
+                  kind === 'artist' ? { limit, keyword: artist } : { limit, album: target }
+                ).then(({ songs }) => songs)
+              ]),
+          ...missingIds.map((id) => getSong(client, id, { timeoutMs: 5000 }).then((song) => [song]))
         ])
         const credit = artistCredit(artist)
-        const verified = new Map<number, Song>()
         for (const lookup of lookups) {
           if (lookup.status !== 'fulfilled') continue
           for (const song of lookup.value) {
@@ -151,8 +156,10 @@ export function useEntitySongs(input: {
             verified.set(song.id, song)
           }
         }
-        const songs = [...verified.values()]
-        return { songs, total: songs.length }
+        return {
+          songs: [...verified.values()].slice(0, limit),
+          total: Math.max(result.total, verified.size)
+        }
       })
       .then((res) => {
         if (token !== seqRef.current) return
