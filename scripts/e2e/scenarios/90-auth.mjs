@@ -12,6 +12,8 @@
 
 import { atLeast, containsAll, exactly } from '../lib/assert.mjs'
 
+const MOCK_SERVER = JSON.stringify(`http://127.0.0.1:${Number(process.env.MOCK_PORT ?? 58091)}`)
+
 const SUBMIT_LOGIN = `(() => {
   const form = document.querySelector('#login-user')?.closest('form')
   if (!form) return 'NOT_FOUND:login-form'
@@ -27,11 +29,7 @@ const SUBMIT_LOGIN = `(() => {
  *   再点一下正好切走。这里先看设置面板在不在，不在才点。
  */
 const ENSURE_SETTINGS = `(() => {
-  if (document.querySelector('.set-head')) return 'OK'
-  const btn = document.querySelector('.win .titlebar use[href="#i-gear"]')?.closest('button')
-  if (!btn) return 'NOT_FOUND:settings-button'
-  btn.click()
-  return 'OK'
+  return window.__t.vis('[data-pane="settings"]').length ? 'OK' : window.__t.clickIcon('i-gear')
 })()`
 
 export default {
@@ -77,7 +75,7 @@ export default {
       title: '改回 mock 地址、重新填账号并打开 TLS 放行',
       /* 顺手把「允许无效 TLS 证书」打开再登录：这一步会跟着凭据存下来，
          末尾的 switch-account 拿它验证「开关跟随保存的登录信息」 */
-      run: "(() => { const a = window.__t.typeLabel('服务器地址', 'http://127.0.0.1:58091'); if (a !== 'OK') return a; const b = window.__t.type('#login-user', 'admin'); if (b !== 'OK') return b; const c = window.__t.type('#login-pass', 'admin'); if (c !== 'OK') return c; return window.__t.click('[aria-label=\"忽略证书校验\"]') })()",
+      run: `(() => { const a = window.__t.typeLabel('服务器地址', ${MOCK_SERVER}); if (a !== 'OK') return a; const b = window.__t.type('#login-user', 'admin'); if (b !== 'OK') return b; const c = window.__t.type('#login-pass', 'admin'); if (c !== 'OK') return c; return window.__t.click('[aria-label="忽略证书校验"]') })()`,
       expect: { loginForm: exactly(1), loginTls: exactly('true') }
     },
     {

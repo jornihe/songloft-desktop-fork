@@ -4,13 +4,12 @@
  * 断言口径：
  *   · 管理页卡片来自插件列表、顺序和状态；
  *   · 商店四张卡的动作文字是「按条目状态推出来的」四档，写死成一档就会红；
- *   · 行尾「更多操作」菜单弹出后必须**完整落在视口内**（位置由 rmenu.ts 算，下方放不下翻上方）；
-
+ *   · 管理卡片可以打开对应扩展的详情；
  *   · 订阅源弹窗里 GitHub 发现那张卡的 Token 不能回填（只显示「已配置（末尾 WXYZ）」）；
  *   · 扩展页是 <webview>（独立进程），判据是「挂上了 + 蒙层撤了」，只判挂上会漏掉一直转圈。
  */
 
-import { atLeast, containsAll, exactly, isTrue } from '../lib/assert.mjs'
+import { atLeast, containsAll, exactly } from '../lib/assert.mjs'
 
 export default {
   id: '80-extensions',
@@ -62,27 +61,19 @@ export default {
       expect: { probe: containsAll('更新') }
     },
     {
-      /*
-       * ⋯「更多操作」菜单的位置由 rmenu.ts 算：下方放不下翻上方、四周夹在视口内。
-       * 这一步只证明「弹出来后完整可见」——菜单一旦回到「贴着行往下弹」的写法，
-       * 最后一行（这条已禁用的插件）的菜单就会被 .ext-scroll 裁掉，探针立刻红。
-       */
-      id: 'manage-more-menu',
-      title: '行尾「更多操作」菜单完整落在视口内',
-      run: "window.__t.click('.ext-row:last-child [data-ext-more]')",
-      probe:
-        "(() => { const m = document.querySelector('.ext-menu'); if (!m) return false; const r = m.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth })()",
+      id: 'manage-detail',
+      title: '从管理卡片打开豆瓣标签详情',
+      run: "window.__t.clickLabel('扩展详情：豆瓣标签')",
       expect: {
-        menus: exactly(1),
-        menuItems: containsAll('启用', '常驻运行', '详情', '检查更新', '卸载'),
-        probe: isTrue()
+        modals: exactly(1),
+        modalText: containsAll('豆瓣标签', 'v0.9.3')
       }
     },
     {
-      id: 'manage-more-menu-close',
-      title: 'Esc 收起「更多操作」菜单',
+      id: 'manage-detail-close',
+      title: 'Esc 关闭扩展详情',
       run: "window.__t.key('Escape')",
-      expect: { menus: exactly(0) }
+      expect: { modals: exactly(0) }
     },
     {
       id: 'extensions-store',

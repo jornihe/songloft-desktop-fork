@@ -108,6 +108,31 @@ export default {
       }
     },
     {
+      id: 'radio-menu',
+      title: '展开电台行菜单',
+      run: "window.__t.ctx('[data-rad]', 0)",
+      expect: { menuItems: containsAll('下一首播放', '加入播放队列') }
+    },
+    {
+      id: 'radio-queue',
+      title: '通过电台行菜单加入播放队列',
+      run: "window.__t.click('[data-rmenu] [data-rm=queue]')",
+      expect: { menus: exactly(0) }
+    },
+    {
+      id: 'radio-queue-check',
+      title: '播放队列包含通过菜单加入的电台',
+      run: "window.__t.click('.playbar .queue-btn')",
+      probe: "window.__t.innerTextOf('.mq-panel')",
+      expect: { probe: containsAll('城市之声') }
+    },
+    {
+      id: 'radio-queue-close',
+      title: '收起电台播放队列',
+      run: "window.__t.click('.playbar .queue-btn')",
+      expect: { queueItems: exactly(0) }
+    },
+    {
       id: 'radio-return',
       title: '回到曲库，恢复之前的音乐来源',
       run: "window.__t.click('.nav-item', '曲库')",

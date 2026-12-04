@@ -1,5 +1,5 @@
 /**
- * 设置：八个分区的顺序 / 内容，以及两个更新弹窗。
+ * 设置：九个分区的顺序 / 内容，以及两个更新弹窗。
  *
  * 设置页是**单页长滚动**（所有分区常驻 DOM，左栏只是锚点），所以判「当前在哪」
  * 靠 `.set-nav` 上的 active 与吸顶面包屑；内容断言用分区 id 限定（#sec-cache 等），
@@ -18,11 +18,21 @@ export default {
   steps: [
     {
       id: 'settings-open',
-      title: '打开设置（八分区顺序）',
+      title: '打开设置（九分区顺序）',
       run: "window.__t.clickIcon('i-gear')",
       expect: {
         setTitle: exactly('设置'),
-        settingsNav: equals('常规', '外观', '播放', '音乐库', '缓存', '网络', '快捷键', '关于')
+        settingsNav: equals(
+          '常规',
+          '外观',
+          '播放',
+          '音乐库',
+          '缓存',
+          '网络',
+          '扩展',
+          '快捷键',
+          '关于'
+        )
       }
     },
     {

@@ -1,7 +1,7 @@
 /**
  * 场景共用前置。
  *
- * 1. `OPEN_LIBRARY` 把曲库恢复到「服务器 · 全部 · 列表」的基线。
+ * 1. `OPEN_LIBRARY` 把曲库恢复到「全部来源 · 全部分类 · 列表」的基线。
  *    为什么每场景都要写一遍：库的**看法**（列表 / 缩略图 / 文件夹）存在本机设置里
  *    （usePaneView），`Page.reload` 不会把它清掉。上一个场景点过「文件夹」，下一个场景
  *    进来就还是文件夹 —— 断言会对着 2 行（当前目录自己的歌）报「43 首去哪儿了」。
@@ -25,8 +25,8 @@ export const OPEN_LIBRARY = `(async () => {
   if (!window.__t.vis('.lib-src button.active').length) return 'NOT_FOUND:library-pane'
 
   const src = window.__t.textOf('.lib-src button.active')
-  if (src !== '服务器') {
-    const s = window.__t.click('.lib-src button', '服务器')
+  if (src !== '全部') {
+    const s = window.__t.click('.lib-src button', '全部')
     if (s !== 'OK') return s
   }
 

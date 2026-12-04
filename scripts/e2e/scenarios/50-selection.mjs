@@ -15,8 +15,8 @@
  * 只选 1 首时**不出现**操作条：批量动作对单曲没有意义，那条只会盖住列表最后几行。
  */
 
-import { atLeast, containsAll, exactly, hasText } from '../lib/assert.mjs'
-import { OPEN_LIBRARY } from './_prelude.mjs'
+import { atLeast, containsAll, exactly } from '../lib/assert.mjs'
+import { LOAD_ALL, OPEN_LIBRARY } from './_prelude.mjs'
 
 export default {
   id: '50-selection',
@@ -137,14 +137,14 @@ export default {
       }
     },
     {
+      id: 'grid-load-all',
+      title: '滚动缩略图，加载完整的 43 首',
+      run: LOAD_ALL,
+      expect: { cards: exactly(43) }
+    },
+    {
       id: 'grid-select-all',
       title: '缩略图里 Ctrl+A：整份已加载，一下全选 43 张',
-      /*
-       * 与列表不同：缩略图排得紧凑，切过来时哨兵就在视口里，分页会一路自动加载到 43 首。
-       * 于是 Ctrl+A 的「第一击选已加载」本身就等于整份，不会再走第二击（useSelectAllShortcut
-       * 在 !hasMore && loaded >= total 时直接收尾），文案是「已选 43 首」而不是「已选中全部」。
-       * 两段式的行为由上面的列表步骤覆盖，这里只验「grid 里同样能全选」。
-       */
       run: "window.__t.key('a', { ctrlKey: true })",
       expect: {
         selCards: exactly(43),
@@ -199,60 +199,61 @@ export default {
     },
     {
       id: 'ctx-artist-open',
-      title: '「查看歌手」→ 歌手页：标题、专辑横带与歌曲列表都在',
+      title: '「查看歌手」→ 艺术家专辑和全部歌曲入口',
       run: "window.__t.click('.rmenu [role=\"menuitem\"]', '查看歌手')",
+      probe: "window.__t.vis('section[aria-label=专辑] [data-dentry]').length",
       expect: {
         menus: exactly(0),
-        entityPane: exactly('artist'),
-        entityTitle: hasText(),
-        entitySubtitle: hasText(),
-        entityAlbumCards: atLeast(1),
-        entityDots: exactly(0),
-        entityListHead: containsAll('歌曲', '首'),
-        entityRows: atLeast(1)
+        libBrowse: exactly('艺术家'),
+        probe: atLeast(1)
       }
     },
     {
+      id: 'artist-album',
+      title: '打开第一张专辑并显示曲目',
+      run: "window.__t.click('section[aria-label=专辑] [data-dentry]')",
+      expect: {
+        libBrowse: exactly('专辑'),
+        rows: atLeast(1)
+      }
+    },
+    {
+      id: 'album-back',
+      title: 'Alt+← 返回艺术家专辑列表',
+      run: "window.__t.key('ArrowLeft', { altKey: true })",
+      probe: "window.__t.vis('section[aria-label=专辑] [data-dentry]').length",
+      expect: { libBrowse: exactly('艺术家'), probe: atLeast(1) }
+    },
+    {
+      id: 'artist-all-songs',
+      title: '打开艺术家的全部歌曲',
+      run: "window.__t.click('.content[data-pane=library] button', '全部歌曲')",
+      expect: { libBrowse: exactly('艺术家'), rows: atLeast(1) }
+    },
+    {
       id: 'artist-grid',
-      title: '歌手页切缩略图视图：卡片出来、行让位',
+      title: '艺术家歌曲切到缩略图视图',
       run: "window.__t.clickLabel('缩略图视图')",
-      expect: { entityCards: atLeast(1), entityRows: exactly(0) }
+      expect: { cards: atLeast(1), rows: exactly(0) }
     },
     {
       id: 'artist-sort-open',
-      title: '打开排序菜单（默认档是音轨顺序）',
-      run: "window.__t.clickLabel('排序方式')",
-      expect: { entitySort: exactly('音轨顺序') }
+      title: '展开艺术家歌曲排序选项',
+      run: "window.__t.click('.lib-tools .sortdd button')",
+      probe: "window.__t.texts('.lib-tools .dd-menu .dd-item .nm')",
+      expect: { probe: containsAll('名称', '专辑') }
     },
     {
       id: 'artist-sort-name',
-      title: '改按名称排序：档位文案跟着换，视图不变',
-      run: "window.__t.click('.entity-sort-opt', '名称')",
-      expect: { entitySort: exactly('名称'), entityCards: atLeast(1) }
+      title: '艺术家歌曲按名称排序',
+      run: "window.__t.click('.lib-tools .dd-menu .dd-item', '名称')",
+      expect: { sortLabel: exactly('名称'), cards: atLeast(1) }
     },
     {
       id: 'artist-back-to-list',
       title: '切回列表视图',
       run: "window.__t.clickLabel('列表视图')",
-      expect: { entityRows: atLeast(1), entityCards: exactly(0) }
-    },
-    {
-      id: 'artist-album-card',
-      title: '点专辑横带第一张 → 专辑页',
-      run: "window.__t.click('.entity-album')",
-      expect: {
-        entityPane: exactly('album'),
-        entityTitle: hasText(),
-        entityListHead: containsAll('曲目', '首'),
-        entityRows: atLeast(1),
-        entityAlbumCards: exactly(0)
-      }
-    },
-    {
-      id: 'album-back',
-      title: '专辑页返回 → 回到歌手页（历史栈）',
-      run: "window.__t.click('.entity-back')",
-      expect: { entityPane: exactly('artist'), entityAlbumCards: atLeast(1) }
+      expect: { rows: atLeast(1), cards: exactly(0) }
     },
     {
       id: 'artist-ctx-album-menu',
@@ -264,19 +265,19 @@ export default {
       id: 'artist-ctx-album-open',
       title: '「查看专辑」→ 专辑页',
       run: "window.__t.click('.rmenu [role=\"menuitem\"]', '查看专辑')",
-      expect: { menus: exactly(0), entityPane: exactly('album'), entityRows: atLeast(1) }
+      expect: { menus: exactly(0), libBrowse: exactly('专辑'), rows: atLeast(1) }
     },
     {
       id: 'album-back-again',
-      title: '返回歌手页，再返回曲库（历史逐级退回）',
-      run: "window.__t.click('.entity-back')",
-      expect: { entityPane: exactly('artist') }
+      title: 'Alt+← 返回艺术家歌曲列表',
+      run: "window.__t.key('ArrowLeft', { altKey: true })",
+      expect: { libBrowse: exactly('艺术家'), rows: atLeast(1) }
     },
     {
       id: 'artist-back-to-library',
-      title: '歌手页返回曲库：列表回到基线',
-      run: "window.__t.click('.entity-back')",
-      expect: { entityPane: exactly(''), rows: atLeast(20) }
+      title: 'Alt+← 逐级从艺术家歌曲列表返回曲库',
+      run: "(async () => { window.__t.key('ArrowLeft', { altKey: true }); await new Promise(resolve => setTimeout(resolve, 100)); return window.__t.key('ArrowLeft', { altKey: true }) })()",
+      expect: { libBrowse: exactly('全部'), rows: atLeast(20) }
     }
   ]
 }

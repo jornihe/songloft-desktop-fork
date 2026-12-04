@@ -252,7 +252,7 @@ window.__t = (() => {
         /* 页头 */
         pageTitle: txt(first('.vh-title') || first('.page-keep:not([data-hidden]) h1')),
         /* 设置页的页头是自绘的（.set-head），不走 .vh-title */
-        setTitle: txt(first('.set-head > div')),
+        setTitle: txt(first('[data-pane="settings"] .vh-title')),
         homeTitle: txt(first('.home-head h1')),
         pageSubtitle: txt(first('.vh-sub')),
 

@@ -1454,6 +1454,10 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
           ) : src === 'radio' ? (
             <RadioList
               stations={visibleStations}
+              onQueue={(row, position) => {
+                const station = stationSongs.find((song) => song.id === row.songId)
+                if (station) queueSong(station, position)
+              }}
               onPlay={(r, play) => {
                 const raw = stationSongs.find((s) => (s.source_url || s.url || '') === r.url)
                 if (!play) {
