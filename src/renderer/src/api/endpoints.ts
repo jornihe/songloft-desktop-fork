@@ -46,7 +46,12 @@ import type {
   VolumeNormalizeSetting
 } from '@shared/types'
 import { normalizePlaylist, type FacetField } from '@shared/types'
-import { artistSearchNames } from '@/lib/artist-names'
+import {
+  artistIdentityKey,
+  artistScriptNames,
+  artistSearchNames,
+  displayArtistName
+} from '@/lib/artist-names'
 import type { ApiClient } from './client'
 
 /* ───────────────────────────── 认证 ───────────────────────────── */
@@ -124,13 +129,47 @@ export function getSongs(client: ApiClient, query: SongQuery): Promise<SongListR
   })
 }
 
+export async function getArtistCatalogNames(
+  client: ApiClient,
+  artist: string,
+  query: SongQuery
+): Promise<string[]> {
+  const display = displayArtistName(artist)
+  const spellings = artistScriptNames(display)
+  const names = new Set([...artistSearchNames(artist), ...spellings])
+  if (!/\p{Script=Han}/u.test(display)) return [...names]
+
+  // The backend's artist filter is exact. Discover stored bilingual labels
+  // by their CJK name, then keep only entries with the same artist identity.
+  const facets = await Promise.allSettled(
+    spellings.map((keyword) =>
+      getFacets(client, 'artist', {
+        keyword,
+        type: query.type,
+        exclude_playlist_labels: query.exclude_playlist_labels,
+        limit: 100,
+        timeoutMs: 4000
+      })
+    )
+  )
+  const identity = artistIdentityKey(artist)
+  for (const result of facets) {
+    if (result.status !== 'fulfilled') continue
+    for (const { value } of result.value.facets ?? []) {
+      if (artistIdentityKey(value) === identity) names.add(value)
+    }
+  }
+  return [...names]
+}
+
 export async function getArtistSongs(
   client: ApiClient,
   query: SongQuery,
   artist: string
 ): Promise<Song[]> {
+  const names = await getArtistCatalogNames(client, artist, query)
   const groups = await Promise.all(
-    artistSearchNames(artist).map(async (name) => {
+    names.map(async (name) => {
       const items: Song[] = []
       for (;;) {
         const { songs, total } = await getSongs(client, {
@@ -216,6 +255,7 @@ export function getFacets(
     /** 歌曲类型过滤，支持多值组合（与 /songs 的 type 同口径） */
     type?: SongQuery['type']
     exclude_playlist_labels?: string
+    timeoutMs?: number
   } = {}
 ): Promise<SongFacetResponse> {
   const type =
@@ -235,7 +275,7 @@ export function getFacets(
       type,
       exclude_playlist_labels: options.exclude_playlist_labels
     },
-    timeoutMs: LIST_TIMEOUT_MS
+    timeoutMs: options.timeoutMs ?? LIST_TIMEOUT_MS
   })
 }
 

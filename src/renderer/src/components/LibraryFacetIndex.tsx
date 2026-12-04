@@ -4,7 +4,14 @@ import { getArtistSongs, getFacets } from '@/api/endpoints'
 import { InfiniteFoot, useInfiniteRemote } from '@/lib/infinite'
 import type { Song, SongFacet, SongQuery } from '@shared/types'
 import { ArtistAvatar } from './ui/ArtistAvatar'
-import { artistNameKey, artistSearchNames, displayArtistName } from '@/lib/artist-names'
+import {
+  artistIdentityKey,
+  artistNameKey,
+  artistScriptNames,
+  artistSearchNames,
+  displayArtistName,
+  matchesArtistSearch
+} from '@/lib/artist-names'
 import { CoverImg } from './ui/CoverImg'
 import { Icon } from './ui/Icon'
 
@@ -84,7 +91,10 @@ export function LibraryFacetIndex({
     fetch: async (offset, limit) => {
       if (!client || artist) return { items: [], total: 0 }
       try {
-        const names = field === 'artist' ? artistSearchNames(filter) : [filter]
+        const names =
+          field === 'artist'
+            ? [...new Set([...artistSearchNames(filter), ...artistScriptNames(filter)])]
+            : [filter]
         if (names.length > 1) {
           const responses = await Promise.all(
             names.map((keyword) =>
@@ -97,11 +107,10 @@ export function LibraryFacetIndex({
               })
             )
           )
-          const target = displayArtistName(filter)
           const unique = new Map<string, SongFacet>()
           for (const { facets } of responses) {
             for (const entry of facets) {
-              if (displayArtistName(entry.value) === target) unique.set(entry.value, entry)
+              if (matchesArtistSearch(entry.value, filter)) unique.set(entry.value, entry)
             }
           }
           const items = [...unique.values()]
@@ -147,15 +156,22 @@ export function LibraryFacetIndex({
 
   const local = useMemo(() => {
     const groups = new Map<string, SongFacet>()
-    const names = (field === 'artist' ? artistSearchNames(filter) : [filter]).map(artistNameKey)
+    const term = artistNameKey(filter)
     const catalogSongs = artist ? [...artistAlbums.songs, ...localSongs] : localSongs
     for (const song of catalogSongs) {
       const value = localFacetValue(song, field)
-      if (!value || !names.some((name) => artistNameKey(value).includes(name))) continue
-      const existing = groups.get(value)
+      if (
+        !value ||
+        (field === 'artist'
+          ? !matchesArtistSearch(song.artist ?? '', filter)
+          : !artistNameKey(value).includes(term))
+      )
+        continue
+      const key = field === 'artist' ? artistIdentityKey(value) : value
+      const existing = groups.get(key)
       const cover = song.cover_url || song.source_cover_url || ''
-      groups.set(value, {
-        value,
+      groups.set(key, {
+        value: existing?.value ?? value,
         count: (existing?.count ?? 0) + 1,
         cover_url: existing?.cover_url || cover
       })
@@ -169,9 +185,10 @@ export function LibraryFacetIndex({
     const groups = new Map<string, SongFacet>()
     for (const entry of useRemote ? [...remote.items, ...local] : local) {
       const value = field === 'artist' ? displayArtistName(entry.value) : entry.value
-      const existing = groups.get(value)
+      const key = field === 'artist' ? artistIdentityKey(value) : value
+      const existing = groups.get(key)
       groups.set(
-        value,
+        key,
         existing
           ? {
               ...existing,

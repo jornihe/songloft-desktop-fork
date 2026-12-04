@@ -51,7 +51,12 @@ export function ArtistPage({ route, active = true }: { route: ArtistRoute; activ
   const local = route.local === true || !authed
   const artist = displayArtistName(route.artist)
 
-  const data = useEntitySongs({ kind: 'artist', artist, local, songIds: route.songIds })
+  const data = useEntitySongs({
+    kind: 'artist',
+    artist: route.artist,
+    local,
+    songIds: route.songIds
+  })
   const favoriteIds = usePlaylists((s) => s.favoriteIds)
   const favs = useMemo(() => new Set(Array.from(favoriteIds, String)), [favoriteIds])
   const currentId = usePlayer((s) => {

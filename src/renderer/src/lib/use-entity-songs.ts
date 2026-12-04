@@ -16,13 +16,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { Song, SongQuery } from '@shared/types'
 
-import { getSong, getSongs } from '@/api/endpoints'
+import { getArtistCatalogNames, getSong, getSongs } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLocalFiles } from '@/state/useLocalFiles'
 import { useSongRows } from '@/lib/use-song-rows'
 
 import { albumTracks, artistTracks } from './entity'
-import { artistNameKey, artistSearchNames, displayArtistName } from './artist-names'
+import { artistIdentityKey } from './artist-names'
 import type { LibraryRow } from './song-row'
 
 /** 歌手页一次取到上限：歌手曲目通常在几百以内，2000 足够覆盖，且不让后端扫全库 */
@@ -35,7 +35,7 @@ export type EntityKind = 'artist' | 'album'
 export type EntitySourceError = 'no-client' | 'failed'
 
 function artistCredit(name: string | null): string {
-  return artistNameKey(displayArtistName(name ?? ''))
+  return artistIdentityKey(name ?? '')
 }
 
 export type EntitySongs = {
@@ -111,10 +111,15 @@ export function useEntitySongs(input: {
       kind === 'artist'
         ? { artist: target, limit, sort: 'album', order: 'asc' }
         : { album: target, artist: artist || undefined, limit, sort: 'title', order: 'asc' }
-    const queries = artist
-      ? artistSearchNames(artist).map((name) => ({ ...query, artist: name }))
-      : [query]
-    Promise.all(queries.map((candidate) => getSongs(client, candidate)))
+    const names = artist ? getArtistCatalogNames(client, artist, query) : Promise.resolve([])
+    names
+      .then((credits) => {
+        if (token !== seqRef.current) return []
+        const queries = credits.length
+          ? credits.map((name) => ({ ...query, artist: name }))
+          : [query]
+        return Promise.all(queries.map((candidate) => getSongs(client, candidate)))
+      })
       .then((results) => {
         const songsById = new Map<number, Song>()
         let remaining = 0

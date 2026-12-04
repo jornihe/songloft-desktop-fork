@@ -17,7 +17,7 @@ import {
 } from '@/state/useLocalFiles'
 import { PLC, PLART, RMI, RMH, SEGMENT } from '@/lib/wbui'
 import { gradOf } from '@/lib/grad-of'
-import { artistSearchNames, displayArtistName } from '@/lib/artist-names'
+import { artistIdentityKey, artistSearchNames, artistScriptNames } from '@/lib/artist-names'
 import { addRadios, deleteSong, getArtistSongs, getFacets, getSongs } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLibrary } from '@/state/useLibrary'
@@ -547,7 +547,10 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     fetch: async (offset, limit) => {
       if (!client || src !== 'server' || isFacetIndex) return { items: [], total: 0 }
       const artistCredit = serverQuery.artist
-      if (artistCredit && artistSearchNames(artistCredit).length > 1) {
+      if (
+        artistCredit &&
+        (artistSearchNames(artistCredit).length > 1 || artistScriptNames(artistCredit).length > 1)
+      ) {
         const cache = mergedArtistSongs.current
         const request =
           offset > 0 && cache?.key === serverQueryKey && cache.client === client
@@ -684,8 +687,12 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
     const query = keyword.toLocaleLowerCase()
     return localFiles.filter(
       (song) =>
-        (!artist || localFacetValue(song, 'artist') === displayArtistName(artist)) &&
-        (!facet || !entry || localFacetValue(song, facet) === entry) &&
+        (!artist || artistIdentityKey(song.artist ?? '') === artistIdentityKey(artist)) &&
+        (!facet ||
+          !entry ||
+          (facet === 'artist'
+            ? artistIdentityKey(song.artist ?? '') === artistIdentityKey(entry)
+            : localFacetValue(song, facet) === entry)) &&
         (!query ||
           [song.title, song.artist, song.album, song.file_path].some((value) =>
             value?.toLocaleLowerCase().includes(query)

@@ -10,6 +10,12 @@ import {
 import { ApiError, type ApiClient } from '@/api/client'
 import { getArtistPortraits, type MusicSource } from '@/api/music-source'
 import artistPlaceholder from '@/assets/artist-placeholder.jpg'
+import {
+  artistIdentityKey,
+  artistScriptNames,
+  artistSearchNames,
+  displayArtistName
+} from '@/lib/artist-names'
 import { useAuth } from '@/state/useAuth'
 import { CoverImg } from './CoverImg'
 
@@ -20,7 +26,7 @@ const RETRY_DELAYS_MS = [5_000, 15_000] as const
 
 function createLookup(client: ApiClient, source: MusicSource): Lookup {
   const cache = new Map<string, { result: Promise<string | undefined>; expiresAt: number }>()
-  const queue = new Map<string, (url?: string) => void>()
+  const queue = new Map<string, { names: string[]; resolve: (url?: string) => void }>()
   let running = false
   let unavailableUntil = 0
 
@@ -29,22 +35,29 @@ function createLookup(client: ApiClient, source: MusicSource): Lookup {
     running = true
     while (queue.size) {
       const batch = [...queue].slice(0, 6)
-      const names = batch.map(([name]) => name)
-      for (const name of names) queue.delete(name)
+      for (const [key] of batch) queue.delete(key)
 
-      let portraits: Map<string, string> | undefined
-      if (Date.now() >= unavailableUntil) {
+      const urls = new Map<string, string>()
+      for (let index = 0; index < 3 && Date.now() >= unavailableUntil; index++) {
+        const pending = batch.filter(([key, request]) => !urls.has(key) && request.names[index])
+        if (!pending.length) break
         try {
-          portraits = await getArtistPortraits(client, source, names)
+          const names = [...new Set(pending.map(([, request]) => request.names[index]))]
+          const portraits = await getArtistPortraits(client, source, names)
+          for (const [key, request] of pending) {
+            const url = portraits.get(request.names[index])
+            if (url) urls.set(key, url)
+          }
         } catch (error) {
           if (error instanceof ApiError && error.status === 404) {
             unavailableUntil = Date.now() + RETRY_DELAYS_MS[1]
           }
+          break
         }
       }
-      for (const [name, resolve] of batch) {
-        const url = portraits?.get(name)
-        const entry = cache.get(name)
+      for (const [key, { resolve }] of batch) {
+        const url = urls.get(key)
+        const entry = cache.get(key)
         if (entry) {
           entry.expiresAt = Date.now() + (url ? PORTRAIT_TTL_MS : RETRY_DELAYS_MS[0])
         }
@@ -55,11 +68,16 @@ function createLookup(client: ApiClient, source: MusicSource): Lookup {
   }
 
   return (name) => {
-    const cached = cache.get(name)
+    const key = artistIdentityKey(name)
+    const cached = cache.get(key)
     if (cached && Date.now() < cached.expiresAt) return cached.result
     if (Date.now() < unavailableUntil) return Promise.resolve(undefined)
-    const result = new Promise<string | undefined>((resolve) => queue.set(name, resolve))
-    cache.set(name, { result, expiresAt: Infinity })
+    const display = displayArtistName(name)
+    const names = [
+      ...new Set([...artistSearchNames(display), ...artistScriptNames(display), name])
+    ].filter((candidate) => candidate.length <= 100)
+    const result = new Promise<string | undefined>((resolve) => queue.set(key, { names, resolve }))
+    cache.set(key, { result, expiresAt: Infinity })
     queueMicrotask(() => void flush())
     return result
   }

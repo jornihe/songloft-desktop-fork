@@ -31,3 +31,15 @@ export function foldScript(value: string): string {
   }
   return out
 }
+
+// Only reverse unambiguous mappings. This supplies alternate search spellings
+// without guessing when several characters share the same folded form.
+const SIMPLIFIED = new Map<string, string | null>()
+for (const [source, folded] of S2T) {
+  if (source === folded) continue
+  SIMPLIFIED.set(folded, SIMPLIFIED.has(folded) ? null : source)
+}
+
+export function simplifyScript(value: string): string {
+  return [...value].map((char) => SIMPLIFIED.get(char) ?? char).join('')
+}

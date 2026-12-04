@@ -18,7 +18,7 @@ import { isLocalFileSong } from '@shared/local-file'
 import type { Song } from '@shared/types'
 import { LibraryList } from './LibraryCore'
 import { LibraryFacetIndex, localFacetValue, type LibraryFacet } from './LibraryFacetIndex'
-import { displayArtistName } from '@/lib/artist-names'
+import { artistIdentityKey } from '@/lib/artist-names'
 import { SelectionBar } from './SelectionBar'
 import { Icon } from './ui/Icon'
 import { PageHeading } from './ui/PageHeading'
@@ -185,7 +185,7 @@ function FavoritesContent({
     const genres = new Set<string>()
     for (const song of songs) {
       sources[sourceOf(song)]++
-      if (song.artist?.trim()) artists.add(displayArtistName(song.artist.trim()))
+      if (song.artist?.trim()) artists.add(artistIdentityKey(song.artist))
       if (song.genre?.trim()) genres.add(song.genre.trim())
     }
     return { sources, artists: artists.size, genres: genres.size }
