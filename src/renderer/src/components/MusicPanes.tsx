@@ -1855,7 +1855,7 @@ export function PlaylistsPane({
   )
   const plMenuCard = plMenu ? (cards.find((c) => c.key === plMenu.key) ?? null) : null
 
-  const totalSongs = listedCards.reduce((total, card) => total + card.pl.song_count, 0)
+  const totalSongs = filteredCards.reduce((total, card) => total + card.pl.song_count, 0)
 
   const toggleSel = (id: number) => {
     setSelected((s) => {
@@ -2027,7 +2027,7 @@ export function PlaylistsPane({
         subtitle={
           authStatus !== 'authenticated'
             ? '未连接服务器'
-            : `${listedCards.length} 个歌单 · 共 ${totalSongs} 首`
+            : `${filteredCards.length} 个歌单 · 共 ${totalSongs} 首`
         }
         actions={
           <>

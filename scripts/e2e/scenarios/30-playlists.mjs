@@ -47,7 +47,7 @@ export default {
       title: '页内搜「深夜」→ 1 张卡',
       run: "window.__t.typeLabel('查找歌单', '深夜')",
       expect: {
-        pageSubtitle: containsAll('1 个歌单'),
+        pageSubtitle: containsAll('1 个歌单', '共 5 首'),
         playlistCards: exactly(1),
         playlistNames: containsAll('深夜写码')
       }
