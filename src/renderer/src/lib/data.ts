@@ -10,8 +10,7 @@ export type Track = {
    */
   coverUrl?: string
   /**
-   * 电台播放态（type=radio 或外链直播）：控制栏 / 迷你播放器据此改用电台缺省封面
-   * （RadioCover，与电台列表同一套渐变 + 台标），封面优先级高于 coverUrl。
+   * 电台播放态（type=radio 或外链直播）：控制栏和迷你播放器用电台台标作为缺省封面。
    */
   radio?: boolean
   /**

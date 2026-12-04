@@ -572,6 +572,7 @@ export function RadioList({
               <div className="rad-row items-center flex gap-[9px] px-[9px] py-[7px]">
                 <span className={`${RAD_LOGO}${r.cv}`}>
                   <Icon name="i-radio" />
+                  <CoverImg raw={r.cvUrl} width={96} />
                 </span>
                 <div className={RAD_META}>
                   <b>{r.n}</b>

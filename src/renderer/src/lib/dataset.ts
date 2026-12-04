@@ -32,6 +32,7 @@ export type RadioRow = {
   /** 行对应的曲库歌曲 id：收藏心形要走 usePlaylists（内置歌单 2），mock 行可缺省 */
   songId?: number
   cv: SongRow['cv']
+  cvUrl?: string
   now?: string
 }
 

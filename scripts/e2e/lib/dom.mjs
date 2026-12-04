@@ -301,6 +301,9 @@ window.__t = (() => {
         fnavMeta: txt(first('.fnav-meta')),
         stations: vis('.rad').length,
         stationNames: texts('.rad-meta b'),
+        stationCovers: vis('.rad-logo img').flatMap((img) =>
+          img.complete && img.naturalWidth ? [img.closest('[data-rad]').dataset.rad] : []
+        ),
         emptyText: txt(first('.lib-empty')),
         searchState: txt(first('.search-state')),
         selectionBars: vis('[data-e2e="selection-bar"]').length,

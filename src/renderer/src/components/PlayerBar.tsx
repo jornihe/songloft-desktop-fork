@@ -143,8 +143,7 @@ export function PlayerBar({
    * 大屏入口（封面缩略图）：hover 浮现半透明蒙版 + 单个向上的静态 ^（.thumb-veil，
    * 样式在 theme.css）。任何在播的歌都给入口 —— 缺省封面（gradOf 渐变）也是封面，
    * 大屏里展示的是同一套渐变，不算「没内容可亮」；只有队列空着（EMPTY_TRACK，
-   * title 为空）才不给蒙版、不响应点击、也不挂 tooltip。电台播放态也排除：
-   * 控制栏显示的是与电台列表一致的缺省台标（RadioCover），大屏的真封面逻辑接不上它。
+   * title 为空）才不给蒙版、不响应点击、也不挂 tooltip。电台播放态保持独立的播放入口。
    */
   const hasTrack = Boolean(track.title)
   const expandable = !track.radio && hasTrack
@@ -155,14 +154,8 @@ export function PlayerBar({
       className={`thumb ${coverClass} relative flex-none h-8.5 w-8.5 overflow-hidden rounded-ctl${expandable ? ' cursor-pointer' : ''}`}
       onClick={expandable ? onGotoBig : undefined}
     >
-      {track.radio ? (
-        // 电台播放态：缺省台标，与电台列表同一套渐变 + 图标（cover 就是 gradOf(台名)）
-        <RadioCover grad={track.cover} className="absolute inset-0" />
-      ) : (
-        // 服务端封面（coverUrl 是原始路径，CoverImg 统一拼 access_token）盖在渐变上；
-        // 缺图 / 加载失败露 gradOf(歌名) 的品牌渐变 —— 与曲库列表行同一套默认封面
-        <CoverImg raw={track.coverUrl} width={96} />
-      )}
+      {track.radio ? <RadioCover grad={track.cover} className="absolute inset-0" /> : null}
+      <CoverImg raw={track.coverUrl} width={96} />
       {expandable ? (
         <span className="thumb-veil" aria-hidden="true">
           <i />

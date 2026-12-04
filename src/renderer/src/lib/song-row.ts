@@ -10,6 +10,7 @@
 
 import type { Song as BackendSong } from '@shared/types'
 import { isLocalFileSong } from '@shared/local-file'
+import { songCoverUrl } from '@shared/metadata'
 import { NETEASE_PLUGIN } from '@/api/netease'
 
 import { formatDuration } from './format'
@@ -90,6 +91,7 @@ export function radioToRow(song: BackendSong): RadioRow & { vid?: boolean } {
     br: song.bit_rate,
     live: song.is_live,
     cv: gradOf(song.title || String(song.id)),
+    cvUrl: songCoverUrl(song) || undefined,
     vid: song.is_video || undefined
   }
 }

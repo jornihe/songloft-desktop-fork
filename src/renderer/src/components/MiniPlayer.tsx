@@ -144,8 +144,7 @@ export function MiniBar({
   /** 服务端封面原始路径（CoverImg 统一拼 token）；不传 / 加载失败露出品牌占位 */
   coverUrl?: string | null
   /**
-   * 电台播放态（与 Track.radio 同源）：封面改用缺省台标 RadioCover（与电台列表
-   * 同一套渐变 + 图标），优先级高于 coverUrl —— 列表从不用真封面，这里也不看。
+   * 电台播放态（与 Track.radio 同源）：封面缺失时使用与电台列表同款的台标。
    */
   radio?: boolean
   /** 电台台标的渐变档（gradOf(台名)，与列表同一把键） */
@@ -241,13 +240,13 @@ export function MiniBar({
      */
     <div className={MINI_BODY}>
       <div className={`${M_COVER}${songTitle ? '' : ' cover-empty'}`}>
-        {!songTitle ? null : radio ? (
-          // 电台播放态：缺省台标与电台列表一致（渐变键来自调用方传的 coverGrad）
-          <RadioCover grad={coverGrad ?? 'g1'} className="absolute inset-0" />
-        ) : (
+        {songTitle && (
           <>
-            <CoverArt />
-            {/* 服务端封面（原始路径 → CoverImg 拼 token）；失败回退品牌占位，与主播放条同口径 */}
+            {radio ? (
+              <RadioCover grad={coverGrad ?? 'g1'} className="absolute inset-0" />
+            ) : (
+              <CoverArt />
+            )}
             <CoverImg raw={coverUrl} width={96} />
           </>
         )}

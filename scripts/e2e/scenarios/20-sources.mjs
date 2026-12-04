@@ -9,7 +9,7 @@
  * 另一条重点是**页面槽保活**：切走再切回来，来源与筛选仍是离开时的样子。
  */
 
-import { atLeast, containsAll, exactly } from '../lib/assert.mjs'
+import { atLeast, containsAll, exactly, equals } from '../lib/assert.mjs'
 import { LOAD_ALL, OPEN_LIBRARY } from './_prelude.mjs'
 
 export default {
@@ -103,6 +103,7 @@ export default {
         pane: exactly('radio'),
         stations: exactly(2),
         stationNames: containsAll('城市之声', '午夜爵士'),
+        stationCovers: equals('城市之声'),
         pageTitle: exactly('电台')
       }
     },
