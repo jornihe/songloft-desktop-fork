@@ -4,6 +4,8 @@
 
 [Windows x64 下载](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.4/Songloft-Desktop-2.0.4-windows-x64.exe) · [Apple 芯片 Mac 下载](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.4/Songloft-Desktop-2.0.4-macos-arm64.dmg) · [v2.0.4 发布说明](https://github.com/jornihe/songloft-desktop-fork/releases/tag/v2.0.4)
 
+想在桌面端听网易云的每日推荐或私人漫游，可以先安装网易云音乐插件。 [插件介绍与安装](#网易云音乐插件)
+
 ![SongLoft 深色首页，展示每日推荐、本地日推、最近收藏、今日播放和常听歌单](docs/preview/home.png)
 
 > 界面图来自本分支运行中的程序，使用演示曲库。封面图片来自 [The Met 公版馆藏](https://www.metmuseum.org/hubs/open-access)。
@@ -14,6 +16,14 @@
 - **常用入口随手可达。** 点击左上角的 SongLoft 标志返回首页。侧栏有独立的「电台」页，可切换「全部电台」和「收藏电台」。曲库、歌单、电台和最近播放的主要操作都放在页头右上角。
 - **选择一次在线音源。** 顶栏搜索会同时查服务器曲库和所选在线音源。首页日推和漫游也使用同一个选择。网易云音乐扩展可提供搜索、日推和私人漫游。其他音源可以通过相同的接口接入。 [音源插件接口](docs/music-source-plugins.md)
 - **一键漫游。** 点侧栏「漫游」，直接打开播放界面并播放所选音源的推荐。播到队尾会自动获取下一批，返回后可再次点「漫游」继续听。
+
+## 网易云音乐插件
+
+扫码接入网易云音乐后，个人歌单可同步到 SongLoft。把「在线音源」设为网易云音乐，首页可以看日推，顶栏可以搜歌，侧栏点「漫游」就直接播放。插件还能为首页和曲库提供艺人头像。小爱音箱点播需要另外启用「智能音箱」插件。 [插件项目与界面预览](https://github.com/jornihe/songloft-netease-music#readme)
+
+1. 用客户端连接 **SongLoft 服务端 2.13.13 或以上版本**，在「扩展管理」打开「扩展商店」，切换到「GitHub 发现」搜索并安装「网易云音乐」。
+2. 也可以下载 `songloft-netease-music.jsplugin.zip`，在「扩展管理 → 上传插件」里选择该 ZIP 安装。 [直接下载最新版插件](https://github.com/jornihe/songloft-netease-music/releases/latest/download/songloft-netease-music.jsplugin.zip) · [插件发布页](https://github.com/jornihe/songloft-netease-music/releases/latest)
+3. 打开已安装的「网易云音乐」，扫码登录后，在客户端把「在线音源」设为网易云音乐。
 
 ## 曲库和歌单
 
