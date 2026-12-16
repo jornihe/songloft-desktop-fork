@@ -196,6 +196,7 @@ nsis:
   include: build/installer.nsh
 
 # ── macOS ────────────────────────────────────────────────────────────────────
+afterPack: ./scripts/sign-mac.mjs
 mac:
   # 见上面「产物文件名」那一段。★ 三份里**只有这一份**用 `${arch}`：macOS 要出 arm64 与 x64
   # 两套，而 `${arch}` 在 dmg / zip 这两种扩展名下正好就是 `arm64` / `x64`（deb 那种重映射
@@ -213,9 +214,8 @@ mac:
     NSLocalNetworkUsageDescription: SongLoft 需要访问局域网，以连接音乐服务器并查找可投送的音箱和电视。
   # 与 win / linux 同一份母版，electron-builder 自行转 .icns
   icon: build/icon-source.png
-  # ⚠️ 产物**未签名**：CI 里没有证书，release.yml 用 CSC_IDENTITY_AUTO_DISCOVERY=false
-  #   关掉身份探测。将来要签名 / 公证时：补 CSC_LINK 与 CSC_KEY_PASSWORD secrets、
-  #   删掉那一行，并重新评估 hardenRuntime 与 entitlements。
+  # CI 没有开发者证书。关闭身份探测时，afterPack 在生成 DMG / ZIP 前进行临时签名。
+  # 将来使用开发者证书与公证时，恢复身份探测并配置 CSC_LINK 与 CSC_KEY_PASSWORD。
 
 # AppImage 的静态 runtime：彻底去掉对 libfuse2（Ubuntu 24.04+ 已改名 libfuse2t64）的依赖。
 # 固定版本而不是等默认值，避免某次升级静默改变产物行为。
