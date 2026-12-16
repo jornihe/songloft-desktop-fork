@@ -20,6 +20,7 @@
 import { useEffect, useState } from 'react'
 
 import { ROW_WINDOW_ACTIVATE_ABOVE, visibleRowRange, type RowWindowRange } from './row-window'
+import { currentZoom } from './use-free-drag'
 
 /**
  * 往上找**真的能滚**的那个祖先；找不到就退到文档滚动层。
@@ -27,7 +28,7 @@ import { ROW_WINDOW_ACTIVATE_ABOVE, visibleRowRange, type RowWindowRange } from 
  * 找不到（内容还没超出视口）返回 null —— 那时列表本来也不需要窗口化。
  */
 function findScroller(el: HTMLElement): HTMLElement | null {
-  for (let node = el.parentElement; node; node = node.parentElement) {
+  for (let node: HTMLElement | null = el; node; node = node.parentElement) {
     const { overflowY } = getComputedStyle(node)
     if (
       (overflowY === 'auto' || overflowY === 'scroll') &&
@@ -84,8 +85,10 @@ export function useRowWindow({
     let frame = 0
 
     /** 量一次：滚动容器 + 表头高度 + 行高 + 滚动位置 → 区间 */
-    const measure = (): RowWindowState => {
+    const measure = (): RowWindowState | null => {
       if (!list.isConnected) return { start: 0, end: total, rowHeight: 0 }
+      // 切页时隐藏的列表没有尺寸，保留原窗口，避免后台全量挂载。
+      if (list.offsetWidth === 0 && list.offsetHeight === 0) return null
       const rows = list.querySelectorAll<HTMLElement>('.lt-row')
       if (rows.length === 0) return { start: 0, end: total, rowHeight: 0 }
       const scroller = findScroller(list)
@@ -99,7 +102,11 @@ export function useRowWindow({
       const listRect = list.getBoundingClientRect()
       const scrollerRect = scroller.getBoundingClientRect()
       // 列表根在内容坐标里的位置（与此刻滚到哪儿无关），再加表头高度 = 第 0 行顶端
-      const listTop = listRect.top - scrollerRect.top + scroller.scrollTop
+      // rect 是缩放后的视口坐标，scrollTop / offsetTop 则是布局坐标。内滚时列表自身就是原点。
+      const listTop =
+        scroller === list
+          ? 0
+          : (listRect.top - scrollerRect.top) / currentZoom() + scroller.scrollTop
       /*
        * ★ 表头高度只能用 offsetHeight，不能用 getBoundingClientRect()：`.lt-head` 是
        *   sticky 的，滚动时它一直贴在视口顶部，与列表根的视口坐标相减得到的是
@@ -121,6 +128,7 @@ export function useRowWindow({
     const update = (): void => {
       frame = 0
       const next = measure()
+      if (!next) return
       setState((prev) =>
         prev.start === next.start && prev.end === next.end && prev.rowHeight === next.rowHeight
           ? prev
@@ -152,6 +160,7 @@ export function useRowWindow({
   }, [enabled, total, listRef])
 
   // total 变了（往后加载了）而 effect 还没跑：先把区间夹回合法范围，避免多挂几百行
-  if (state.end > total) return { start: 0, end: total, rowHeight: state.rowHeight }
+  if (state.end > total || state.end === 0)
+    return { start: 0, end: total, rowHeight: state.rowHeight }
   return state
 }

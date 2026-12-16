@@ -6,6 +6,12 @@ import { getLibraryStats, getSong, getSongs } from '@/api/endpoints'
 import type { ApiClient } from '@/api/client'
 import { getSourceDailyPlaylist, isLegacyDailyPlaylist, type MusicSource } from '@/api/music-source'
 import { markFresh, useStaleReload } from '@/lib/stale'
+import {
+  HOME_RAIL_LIMIT,
+  moreRecentAlbumsQuery,
+  pickRecentAlbums,
+  recentAddedQuery
+} from '@/lib/home-feeds'
 import { resolveRecentSongs } from '@/lib/recent'
 import type { MusicSourceChoice } from '@/lib/use-music-sources'
 import { useSongInfo } from '@/state/song-info'
@@ -22,7 +28,6 @@ import { PageHeading } from './ui/PageHeading'
 import { MusicSourceSelect } from './MusicSourceSelect'
 
 const PREVIEW_LIMIT = 4
-const RAIL_LIMIT = 6
 const coverOf = (song: Song) => song.cover_url || song.source_cover_url || undefined
 
 type PreviewLayout = 'covers' | 'albums' | 'artists'
@@ -201,17 +206,18 @@ export function HomePane({
         if (request === catalogRequest.current) setStats(data)
       })
       .catch(() => {})
-    void getSongs(client, { type: 'local', sort: 'added_at', order: 'desc', limit: 80 })
-      .then(({ songs }) => {
+    void getSongs(client, recentAddedQuery())
+      .then(async ({ songs, total }) => {
         if (request !== catalogRequest.current) return
-        const found = new Map<string, Song>()
-        for (const song of songs ?? []) {
-          if (!song.album?.trim() || found.has(song.album)) continue
-          found.set(song.album, song)
-          if (found.size === RAIL_LIMIT) break
-        }
-        setAlbums([...found.values()])
+        const first = songs ?? []
+        const albums = pickRecentAlbums(first)
+        setAlbums(albums)
         markFresh('home:catalog')
+        const followUp = moreRecentAlbumsQuery(albums.length, first.length, total)
+        if (!followUp) return
+        const more = await getSongs(client, followUp)
+        if (request === catalogRequest.current && more.songs?.length)
+          setAlbums(pickRecentAlbums([...first, ...more.songs]))
       })
       .catch(() => {})
   }, [client])
@@ -245,7 +251,7 @@ export function HomePane({
     }
     return [...played.values()]
       .sort((a, b) => b.songIds.length - a.songIds.length)
-      .slice(0, RAIL_LIMIT)
+      .slice(0, HOME_RAIL_LIMIT)
   }, [recent])
 
   const libraryRoute = { name: 'library' } as const

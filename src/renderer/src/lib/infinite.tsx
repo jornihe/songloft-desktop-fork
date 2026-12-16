@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { mergePage, PageSequence, prefetchReached, prefetchRootMargin } from './list-prefetch'
+import { currentZoom } from './use-free-drag'
+
 /**
  * 无限滚动分页：数据集整体已在内存（曲库 / 收藏 / 最近播放 / 歌单详情），
  * 「加载下一页」= 对全量数组做切片 + 模拟异步延迟，页面行为与真实接口一致
@@ -41,6 +44,17 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
     p = p.parentElement
   }
   return null
+}
+
+/** 隐藏页的哨兵坐标全为零，不能据此把整份后台曲库都拉完。 */
+function inPrefetchZone(el: HTMLElement | null): boolean {
+  if (!el?.getClientRects().length) return false
+  return prefetchReached({
+    zoom: currentZoom(),
+    sentinelTop: el.getBoundingClientRect().top,
+    containerBottom: scrollParent(el)?.getBoundingClientRect().bottom ?? null,
+    viewportHeight: window.innerHeight
+  })
 }
 
 /**
@@ -174,7 +188,6 @@ export function useInfinite<T>(
       }
       bump(Math.min(countRef.current + pageSize, allRef.current.length))
       setLoading(false)
-      chainCheckRef.current?.()
     }, delay)
   }, [bump, delay, failEvery, pageSize])
 
@@ -184,25 +197,15 @@ export function useInfinite<T>(
       const target = dragPendingCount.current
       dragPendingCount.current = null
       bump(target)
-      chainCheckRef.current?.()
     } else if (dragPendingMore.current) {
       dragPendingMore.current = false
       loadMore()
     }
   })
 
-  // 追加一页后，若哨兵仍在触发区（页数据太少没填满视口），链式补载下一页
-  const chainCheckRef = useRef<(() => void) | null>(null)
-  chainCheckRef.current = () => {
-    const el = sentEl.current
-    if (!el) return
-    const sp = scrollParent(el)
-    const a = el.getBoundingClientRect()
-    const near = sp
-      ? a.top - sp.getBoundingClientRect().bottom < 240
-      : a.top < window.innerHeight + 240
-    if (near) loadMore()
-  }
+  useEffect(() => {
+    if (!loading && !error && !done && inPrefetchZone(sentEl.current)) loadMore()
+  }, [count, done, loading, error, loadMore])
 
   // resetKey 变化（数据源 / 子标签切换）→ 重置回第一页
   const resetKey = opts?.resetKey ?? ''
@@ -230,7 +233,7 @@ export function useInfinite<T>(
     if (base > countRef.current && !loadingRef.current) bump(base)
   }, [total, bump, pageSize])
 
-  // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，rootMargin 提前 240px 触发
+  // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，预取距离见 list-prefetch
   const sentinelRef = useCallback(
     (el: HTMLElement | null) => {
       if (sentEl.current === el) return
@@ -250,7 +253,7 @@ export function useInfinite<T>(
             if (e.isIntersecting) loadMore() // 自动加载；done / loading 由 loadMore 自行拦截
           }
         },
-        { root, rootMargin: '240px 0px' }
+        { root, rootMargin: prefetchRootMargin() }
       )
       io.observe(el)
       ioRef.current = io
@@ -320,7 +323,8 @@ export function useInfiniteRemote<T>(opts: {
   const [error, setError] = useState(false)
   const [nearBottom, setNearBottom] = useState(false)
 
-  const seq = useRef(0)
+  // 取页序号：offset 与「这一轮还算不算数」由同一处认领（见 list-prefetch 的 PageSequence）
+  const pages = useRef(new PageSequence())
   // 同步镜像：回调 / 链式补载里读的必须是最新值（见上方竞态说明）
   const itemsRef = useRef<T[]>([])
   const totalRef = useRef(0)
@@ -352,7 +356,7 @@ export function useInfiniteRemote<T>(opts: {
 
   /** 作废当前代次并唤醒等闸者：refresh / resetKey / 卸载都让在途 loadAll 立即返回 cancelled */
   const invalidate = useCallback(() => {
-    seq.current += 1
+    pages.current.invalidate()
     wakeIdleWaiters()
   }, [wakeIdleWaiters])
 
@@ -386,37 +390,46 @@ export function useInfiniteRemote<T>(opts: {
         if (!replace) return
         invalidate()
       }
-      const limit = replace ? Math.max(pageSize, itemsRef.current.length) : pageSize
-      const token = ++seq.current
+      // offset 与代次由同一处认领：已有在途时 begin 返回 null（调用方让路，不重复发同一页）
+      const claim = pages.current.begin({
+        loaded: itemsRef.current.length,
+        pageSize,
+        replace
+      })
+      if (!claim) return
       loadingRef.current = true
       setLoading(true)
       setError(false)
       fetchRef
-        .current(replace ? 0 : itemsRef.current.length, limit)
+        .current(claim.offset, claim.limit)
         .then((page) => {
-          if (token !== seq.current) return
-          if (scrollbarDrag.current) {
-            // 请求恰好在拖拽中回来：结果先记账、闸保持占用，松手后落位（onDragEnd）
-            dragPendingPage.current = { items: page.items, total: page.total, token }
+          if (!pages.current.isCurrent(claim.token)) return
+          if (page.items.length === 0 && claim.offset < page.total) {
+            // 总数和本页矛盾，保留现有内容并停止自动重试同一个 offset。
+            setError(true)
             return
           }
-          const next = replace ? page.items : [...itemsRef.current, ...page.items]
-          itemsRef.current = next
-          totalRef.current = page.total
-          setItems(next)
-          setTotal(page.total)
+          const next = mergePage(itemsRef.current, page, replace)
+          if (scrollbarDrag.current) {
+            // 请求恰好在拖拽中回来：结果先记账、闸保持占用，松手后落位（onDragEnd）
+            dragPendingPage.current = { ...next, token: claim.token }
+            return
+          }
+          itemsRef.current = next.items
+          totalRef.current = next.total
+          setItems(next.items)
+          setTotal(next.total)
         })
         .catch(() => {
-          if (token !== seq.current) return
+          if (!pages.current.isCurrent(claim.token)) return
           setError(true)
         })
         .finally(() => {
-          if (token !== seq.current) return
+          if (!pages.current.isCurrent(claim.token)) return
           // 冻结中：闸保持占用（IO 再触发 run 会被入口拦成 pendingMore），松手由 onDragEnd 收尾
-          if (dragPendingPage.current?.token === token) return
+          if (dragPendingPage.current?.token === claim.token) return
+          pages.current.settle(claim.token)
           releaseGate()
-          // 页太少没填满视口时哨兵仍在触发区：链式补载下一页（此刻 loading 已解除）
-          chainCheckRef.current?.()
         })
     },
     [pageSize, invalidate, releaseGate]
@@ -441,18 +454,18 @@ export function useInfiniteRemote<T>(opts: {
    */
   const loadAll = useCallback<LoadAll<T>>(
     async (onPage) => {
-      const seqAtStart = seq.current
+      const seqAtStart = pages.current.token
       while (loadingRef.current) {
-        if (seq.current !== seqAtStart) return 'cancelled'
+        if (pages.current.token !== seqAtStart) return 'cancelled'
         await waitForIdle()
       }
-      if (seq.current !== seqAtStart) return 'cancelled'
+      if (pages.current.token !== seqAtStart) return 'cancelled'
       loadingRef.current = true
       setLoading(true)
       try {
-        while (seq.current === seqAtStart && itemsRef.current.length < totalRef.current) {
+        while (pages.current.token === seqAtStart && itemsRef.current.length < totalRef.current) {
           const page = await fetchRef.current(itemsRef.current.length, pageSize).catch(() => null)
-          if (seq.current !== seqAtStart) return 'cancelled'
+          if (pages.current.token !== seqAtStart) return 'cancelled'
           if (!page) return 'failed'
           const keyOf = keyOfRef.current
           const keys = new Set<string | number>()
@@ -469,41 +482,33 @@ export function useInfiniteRemote<T>(opts: {
           setTotal(page.total)
           onPage?.(fresh)
         }
-        return seq.current === seqAtStart && itemsRef.current.length >= totalRef.current
+        return pages.current.token === seqAtStart && itemsRef.current.length >= totalRef.current
           ? 'complete'
           : 'cancelled'
       } finally {
-        if (seq.current === seqAtStart) releaseGate()
+        if (pages.current.token === seqAtStart) releaseGate()
       }
     },
     [pageSize, waitForIdle, releaseGate]
   )
 
-  // 追加一页后，若哨兵仍在触发区（页数据太少没填满视口），链式补载下一页
-  const chainCheckRef = useRef<(() => void) | null>(null)
-  chainCheckRef.current = () => {
-    const el = sentEl.current
-    if (!el || loadingRef.current) return
-    if (itemsRef.current.length >= totalRef.current) return
-    const sp = scrollParent(el)
-    const a = el.getBoundingClientRect()
-    const near = sp
-      ? a.top - sp.getBoundingClientRect().bottom < 240
-      : a.top < window.innerHeight + 240
-    if (near) loadMore()
-  }
+  // 新一页渲染后再量位置。此时 loadAll 的等待者已可接手，预取不会抢先推进代次。
+  useEffect(() => {
+    if (!loading && !error && items.length < total && inPrefetchZone(sentEl.current)) loadMore()
+  }, [items, total, loading, error, loadMore])
 
   // 松手落位：冻结期间攒下的「待合并页 / 待加载标记」在这里兑现
   const bindDragGuard = useScrollbarDragFreeze(scrollbarDrag, () => {
     const page = dragPendingPage.current
     dragPendingPage.current = null
-    if (page && page.token === seq.current) {
-      itemsRef.current = [...itemsRef.current, ...page.items]
+    if (page && pages.current.isCurrent(page.token)) {
+      dragPendingMore.current = false
+      itemsRef.current = page.items
       totalRef.current = page.total
       setItems(itemsRef.current)
       setTotal(page.total)
+      pages.current.settle(page.token) // 冻结期间闸一直占着：落位这一下才真正放开
       releaseGate()
-      chainCheckRef.current?.()
     } else if (dragPendingMore.current) {
       dragPendingMore.current = false
       loadMore()
@@ -529,7 +534,7 @@ export function useInfiniteRemote<T>(opts: {
     run(false)
   }, [resetKey, run, invalidate, releaseGate])
 
-  // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，rootMargin 提前 240px 触发
+  // 哨兵挂载 → 建观察器：root 取运行时滚动祖先，预取距离见 list-prefetch（比原 240 更早）
   const sentinelRef = useCallback(
     (el: HTMLElement | null) => {
       if (sentEl.current === el) return
@@ -549,7 +554,7 @@ export function useInfiniteRemote<T>(opts: {
             if (e.isIntersecting) loadMore()
           }
         },
-        { root, rootMargin: '240px 0px' }
+        { root, rootMargin: prefetchRootMargin() }
       )
       io.observe(el)
       ioRef.current = io

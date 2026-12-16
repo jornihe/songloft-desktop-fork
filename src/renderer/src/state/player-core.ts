@@ -82,6 +82,7 @@ import {
   sourceTimeoutFor
 } from './playback-policy'
 import { orderForMode } from './play-order'
+import { mergeRestoredQueue, restoreQueueRequests } from '@/lib/queue-restore'
 import { appendToQueue, insertNextToQueue, removeQueueIndexes } from './queue-ops'
 import { recordPlaylistListen } from './playlist-listens'
 import { resourceContext, useAuth } from './useAuth'
@@ -279,6 +280,13 @@ export function setCastBridge(bridge: CastBridge | null): void {
  *   而 toggle 在「本机还没载入这一首」时重新走一遍 startSong。
  */
 let loadedSongId = -1
+
+/** 恢复中保留原始队列，避免网络慢或提前退出时把未加载部分从会话里抹掉。 */
+let pendingRestore: {
+  order: number[]
+  wanted: number[]
+  positions: number[]
+} | null = null
 
 /** 卸掉本机音频（取消投送时用）：之后再点播放会重新加载当前这一首。 */
 export function unloadLocalAudio(): void {
@@ -1507,6 +1515,8 @@ export const playerCore = create<PlayerState>((set, get) => {
       const currentIndex = cursor >= 0 && cursor < order.length ? order[cursor] : -1
       const nextOrder = orderForMode(mode, queue.length, currentIndex)
       const nextCursor = currentIndex >= 0 ? nextOrder.indexOf(currentIndex) : -1
+      // 切换播放模式只改变顺序，队列成员和原始下标没变，剩余歌曲仍可补齐。
+      if (pendingRestore?.order === order) pendingRestore.order = nextOrder
       set({ playMode: mode, order: nextOrder, cursor: nextCursor })
       void useSettings.getState().patch({ playMode: mode })
     },
@@ -1767,36 +1777,60 @@ export const playerCore = create<PlayerState>((set, get) => {
 
     restoreLastQueue: async () => {
       const { settings } = useSettings.getState()
-      if (settings.lastQueue.length === 0) return
+      const wanted = settings.lastQueue
+      if (wanted.length === 0) return
       const client = useAuth.getState().client
       // 队列里存的都是曲库 id，没有会话就取不回来（免登录时开机照常不恢复，不是错误）
       if (!client) return
+      const currentIndex = settings.lastQueueIndex
+      const restore = { order: get().order, wanted, positions: [] as number[] }
+      pendingRestore = restore
+      // 队列增删、重排或新一轮播放均会重建 order。切歌和补齐元数据无需中断恢复。
+      const isActive = () =>
+        pendingRestore === restore &&
+        get().order === restore.order &&
+        useAuth.getState().client === client
       try {
-        const wanted = settings.lastQueue
-        const fetched = await Promise.all(
-          wanted.map((id) => client.request<Song>(`/songs/${id}`).catch(() => null))
-        )
-        /*
-         * ★ 游标按 **id**（也就是落盘时那个下标）重新定位，不能沿用原下标去索引剔过的数组：
-         *   中间只要有一首取不回来（被删 / 请求失败），剔掉它之后整个下标就整体前移，
-         *   恢复出来的「当前曲」会变成另一首 —— 用户看到的是「开机后停在别的歌上」。
-         */
-        const wantedIndex = settings.lastQueueIndex
-        const songs: Song[] = []
-        let currentIndex = -1
-        fetched.forEach((song, at) => {
-          if (!song) return
-          if (at === wantedIndex) currentIndex = songs.length
-          songs.push(song)
-        })
-        if (songs.length === 0) return
-        // 进度与队列一起还原；「记忆播放进度」那个开关由 restoreQueue 自己判
-        get().restoreQueue(songs, currentIndex, settings.lastQueueContext, {
-          songId: settings.lastPositionSongId,
-          seconds: settings.lastPosition
+        await restoreQueueRequests<Song>({
+          wanted,
+          currentIndex,
+          fetchSong: (id) => client.request<Song>(`/songs/${id}`),
+          isActive,
+          onBatch: (fetched) => {
+            if (fetched.size === 0) return
+            if (!restore.positions.length) {
+              // 按原始下标而非歌曲 id 定位，跳过失效项并保留同一首歌的多次出现。
+              const positions = [...fetched.keys()].sort((a, b) => a - b)
+              const songs = positions.map((at) => fetched.get(at)!)
+              get().restoreQueue(
+                songs,
+                positions.indexOf(currentIndex),
+                settings.lastQueueContext,
+                {
+                  songId: settings.lastPositionSongId,
+                  seconds: settings.lastPosition
+                }
+              )
+              restore.positions = positions
+              restore.order = get().order
+              return
+            }
+            // 用实时游标合并，不能让较晚返回的批次把用户切过的歌切回去。
+            const { queue, order, cursor, playMode } = get()
+            const next = mergeRestoredQueue(
+              { queue, order, cursor, positions: restore.positions },
+              fetched,
+              playMode
+            )
+            restore.positions = next.positions
+            restore.order = next.order
+            set({ queue: next.queue, order: next.order, cursor: next.cursor })
+          }
         })
       } catch {
-        /* 队列恢复失败不该拦住启动 */
+        /* 队列恢复失败不该拦住启动；已恢复的部分继续可用 */
+      } finally {
+        if (pendingRestore === restore) pendingRestore = null
       }
     }
   }
@@ -1856,6 +1890,14 @@ function buildOnlineQueuePatch(): Pick<
 > | null {
   if (!ownsOnlineQueue()) return null
   const { queue, order, cursor, context } = playerCore.getState()
+  if (pendingRestore?.order === order) {
+    if (!pendingRestore.positions.length) return null
+    return {
+      lastQueue: pendingRestore.wanted,
+      lastQueueIndex: pendingRestore.positions[order[cursor]] ?? -1,
+      lastQueueContext: context
+    }
+  }
   const persisted = queue.filter((song) => song.id > 0).slice(0, SESSION_QUEUE_LIMIT)
   /*
    * ★ 队列非空、却一首曲库的歌都没有 = 整队都是本机文件（负 id 只有这一种来源）。

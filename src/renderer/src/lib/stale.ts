@@ -49,17 +49,38 @@ export function markAllStale(): void {
  *   而 effect 只盯 active 一个依赖。
  */
 export function useStaleReload(active: boolean, jobs: { key: string; reload: () => void }[]): void {
-  const everActive = useRef(false)
+  const activation = useRef<StaleActivation>({ initialized: false, inactiveSeen: false })
   const jobsRef = useRef(jobs)
   jobsRef.current = jobs
   useEffect(() => {
-    if (!active) return
-    if (!everActive.current) {
-      everActive.current = true
-      return
-    }
+    const shouldReload = shouldReloadOnActivation(activation.current, active)
+    if (!shouldReload) return
     for (const job of jobsRef.current) {
       if (isStale(job.key)) job.reload()
     }
   }, [active])
+}
+
+export interface StaleActivation {
+  initialized: boolean
+  inactiveSeen: boolean
+}
+
+/**
+ * 推进一次 active effect 状态并返回是否应刷新。
+ * 纯函数单独导出，是为了直接模拟 StrictMode 的 setup/cleanup/setup —— 现有 Vitest 环境没有 DOM。
+ */
+export function shouldReloadOnActivation(state: StaleActivation, active: boolean): boolean {
+  if (!active) {
+    if (state.initialized) state.inactiveSeen = true
+    return false
+  }
+  if (!state.initialized) {
+    state.initialized = true
+    state.inactiveSeen = false
+    return false
+  }
+  if (!state.inactiveSeen) return false
+  state.inactiveSeen = false
+  return true
 }

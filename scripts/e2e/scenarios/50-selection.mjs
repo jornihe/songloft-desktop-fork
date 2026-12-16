@@ -6,7 +6,8 @@
  *   · Ctrl/Cmd 点击 = 增减；
  *   · Shift 点击 = 以**上一次不带 Shift 的落点**为锚点做区间，再 Shift 到近处要缩回来
  *     （锚点若被改写，这里会从 2 行变成 4 行 —— 这是本场景最值钱的一条）；
- *   · Ctrl+A 两段式：第一下选已加载的 30 行，第二下（3 秒内）扩到整份 43 首。
+ *   · Ctrl+A：两段式全选（第一击选已加载、3 秒内第二击扩到整份）只对「还有未加载分页」的
+ *     列表成立。当前夹具共 43 首。视口较矮时需先滚进预取区，等两页全部到齐再断言全选。
  *
  * 缩略图视图共用同一份语义（`LibraryList` 的 list / grid 两个分支都走 rowClick），
  * 只是多了一个可见入口：封面左上角的选择框，点它 = Ctrl+点击这张卡。所以上面那套
@@ -15,7 +16,7 @@
  * 只选 1 首时**不出现**操作条：批量动作对单曲没有意义，那条只会盖住列表最后几行。
  */
 
-import { atLeast, containsAll, exactly } from '../lib/assert.mjs'
+import { atLeast, containsAll, excludes, exactly } from '../lib/assert.mjs'
 import { LOAD_ALL, OPEN_LIBRARY } from './_prelude.mjs'
 
 export default {
@@ -65,22 +66,43 @@ export default {
     },
     {
       id: 'select-all-first',
-      title: 'Ctrl+A 第一下：选已加载的 30 行',
-      run: "window.__t.key('a', { ctrlKey: true })",
+      title: 'Ctrl+A：整份 43 首已加载，一下全选',
+      // 在视口距表尾仍有 360px 时触发 640px 预取，保留已到齐的页。
+      run: `(async () => {
+        const page = window.__t.vis('.page-keep')[0]
+        if (!page) return 'NOT_FOUND:library-pane'
+        if (window.__t.counts().rows < 43) {
+          page.scrollTop = Math.max(0, page.scrollHeight - page.clientHeight - 360)
+        }
+        for (let i = 0; i < 30; i += 1) {
+          if (window.__t.counts().rows >= 43) break
+          await new Promise((r) => setTimeout(r, 200))
+        }
+        if (window.__t.counts().rows < 43) return 'NOT_FOUND:full-list'
+        return window.__t.key('a', { ctrlKey: true })
+      })()`,
       expect: {
-        selRows: exactly(30),
+        selRows: exactly(43),
         selectionBars: exactly(1),
-        selectionText: containsAll('30 首')
+        selectionText: containsAll('已选 43 首'),
+        listFooters: containsAll('已经到底了', '共 43 首')
       }
     },
     {
       id: 'select-all-second',
-      title: 'Ctrl+A 第二下：扩到整份 43 首',
+      title: 'Ctrl+A 再按：全选已完成，重复按下无副作用',
+      /*
+       * 两段式第二段（扩到整份）依赖「还有未加载分页」，此时两页均已到齐；
+       * hook 走「一下全选」分支后，第二击在 armed=false 下再次全选同一批 ——
+       * 选中集、操作条与文案必须原样不动（幂等）。真实多页曲库的两段式由
+       * use-select-all-shortcut 的分支逻辑保证（!hasMore && loaded >= total 判定）。
+       */
       run: "window.__t.key('a', { ctrlKey: true })",
-      timeoutMs: 12000,
       expect: {
+        selRows: exactly(43),
         selectionBars: exactly(1),
-        selectionText: containsAll('已选中全部 43 首')
+        selectionText: containsAll('已选 43 首'),
+        listFooters: excludes('再按一次')
       }
     },
     {

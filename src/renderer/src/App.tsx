@@ -49,8 +49,8 @@ import {
   navIdOf,
   restorableOf,
   routeOfNav,
-  routeOfRestorable,
   slotOf,
+  startupRestoreRoute,
   type SlotName
 } from './lib/route'
 import { trackOf } from './lib/track-of'
@@ -260,9 +260,10 @@ export function App() {
   const authBaseUrl = useAuth((s) => s.baseUrl)
   const authed = authStatus === 'authenticated'
   const slot = slotOf(route)
+  const [startupRouteReady, setStartupRouteReady] = useState(false)
   const frequentPlaylists = useFrequentPlaylists()
   const todayPlayback = useTodayPlayback(
-    surface === 'native' && (slot === 'home' || slot === 'today-playback')
+    startupRouteReady && surface === 'native' && (slot === 'home' || slot === 'today-playback')
   )
   /*
    * 免登录是纯本地播放器：读后端的页面一律让开，落回曲库的「本地」那一份。
@@ -298,10 +299,16 @@ export function App() {
     else navigate({ name: 'playlists' })
   }, [back, navigate])
   // 访问过的页面槽集合：page-keep 保活（见下方渲染处）。首次切到才挂载，之后永不卸载。
-  const [visitedSlots, setVisitedSlots] = useState<ReadonlySet<SlotName>>(() => new Set([slot]))
+  const [visitedSlots, setVisitedSlots] = useState<ReadonlySet<SlotName>>(() => new Set())
+  // 启动先等路由恢复，再挂载目标页。后续切页时当前槽立即参与渲染，不必等 effect。
+  const mountedSlots = useMemo(() => {
+    if (!startupRouteReady || visitedSlots.has(slot)) return visitedSlots
+    return new Set(visitedSlots).add(slot)
+  }, [visitedSlots, slot, startupRouteReady])
   useEffect(() => {
+    if (!startupRouteReady) return
     setVisitedSlots((prev) => (prev.has(slot) ? prev : new Set(prev).add(slot)))
-  }, [slot])
+  }, [slot, startupRouteReady])
   /*
    * 非活跃槽要拿「自己那一族最后停的路由」渲染：共用一份当前 route 的话，
    * 歌单详情 / 文件夹 / 来源会被别的页覆盖成另一个 id、另一个目录。
@@ -432,29 +439,32 @@ export function App() {
      * ★ 走 setNativeRoute：恢复落点不是用户走的一步，不该进历史 —— 否则 Alt+← 会退到首页。
      */
     const { settings } = useSettings.getState()
-    const last = settings.lastPane
-    if (settings.uiSettings?.startup !== 1 && last && useUi.getState().windowForm === 'main') {
-      const authenticated = useAuth.getState().status === 'authenticated'
-      setNativeRoute(routeOfRestorable(last, authenticated))
-    }
+    const restored = startupRestoreRoute({
+      ready: true,
+      startup: settings.uiSettings?.startup,
+      lastPane: settings.lastPane,
+      authed: useAuth.getState().status === 'authenticated'
+    })
+    if (restored && useUi.getState().windowForm === 'main') setNativeRoute(restored)
+    setStartupRouteReady(true)
   }, [authReady, settingsReady, setNativeRoute])
 
   /*
    * 记住停在哪个页面：设置页「启动时 = 恢复上次播放」靠它（见 AppSettings.lastPane）。
    *
    * ★ 只记侧栏那五项：设置页、搜索结果、歌单详情都是带参数或过路的页面，恢复了反而怪。
-   * ★ 必须等设置加载完再写（settingsReady）—— 否则冷启动时会抢在设置读回来之前把
+   * ★ 必须等会话、设置都就绪且路由恢复后再写，否则慢登录时会把
    *   「上次那一页」覆写成初始的 home，上面那次恢复就永远读不到真值。
    * ★ 600ms 合并：连点几次侧栏只写一次盘。
    */
   const restorable = restorableOf(route)
   useEffect(() => {
-    if (!settingsReady || !restorable) return
+    if (!startupRouteReady || !restorable) return
     const timer = window.setTimeout(() => {
       void useSettings.getState().patch({ lastPane: restorable })
     }, 600)
     return () => window.clearTimeout(timer)
-  }, [restorable, settingsReady])
+  }, [restorable, startupRouteReady])
 
   const updateMode = useSettings((s) => s.settings.updateMode)
   useEffect(() => {
@@ -930,7 +940,7 @@ export function App() {
                 ★ 曲库四种内容（library/folders/radio/local）共用一槽：一个 LibraryPane 实例，
                   筛选与已加载分页在来源之间共享；路由仍决定它渲染哪一份。
                 */}
-                  {authed && visitedSlots.has('home') ? (
+                  {authed && mountedSlots.has('home') ? (
                     <div
                       className="page-keep home-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'home' ? 'true' : undefined}
@@ -945,7 +955,7 @@ export function App() {
                       />
                     </div>
                   ) : null}
-                  {visitedSlots.has('library') ? (
+                  {mountedSlots.has('library') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'library' ? 'true' : undefined}
@@ -956,7 +966,7 @@ export function App() {
                       />
                     </div>
                   ) : null}
-                  {visitedSlots.has('playlists') ? (
+                  {mountedSlots.has('playlists') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'playlists' ? 'true' : undefined}
@@ -973,7 +983,7 @@ export function App() {
                       />
                     </div>
                   ) : null}
-                  {authed && visitedSlots.has('remote') ? (
+                  {authed && mountedSlots.has('remote') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'remote' ? 'true' : undefined}
@@ -981,7 +991,7 @@ export function App() {
                       <RemotePlaybackPane active={surface === 'native' && slot === 'remote'} />
                     </div>
                   ) : null}
-                  {visitedSlots.has('favorites') ? (
+                  {mountedSlots.has('favorites') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'favorites' ? 'true' : undefined}
@@ -993,7 +1003,7 @@ export function App() {
                       />
                     </div>
                   ) : null}
-                  {visitedSlots.has('recent') ? (
+                  {mountedSlots.has('recent') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'recent' ? 'true' : undefined}
@@ -1001,12 +1011,12 @@ export function App() {
                       <RecentPane active={surface === 'native' && slot === 'recent'} />
                     </div>
                   ) : null}
-                  {slot === 'today-playback' ? (
+                  {startupRouteReady && slot === 'today-playback' ? (
                     <div className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
                       <TodayPlaybackPane {...todayPlayback} />
                     </div>
                   ) : null}
-                  {visitedSlots.has('search') ? (
+                  {mountedSlots.has('search') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'search' ? 'true' : undefined}
@@ -1020,7 +1030,7 @@ export function App() {
                     </div>
                   ) : null}
                   {/* 歌手页 / 专辑页：从歌曲右键菜单与首页入口进入，各自一槽保活 */}
-                  {visitedSlots.has('artist') ? (
+                  {mountedSlots.has('artist') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'artist' ? 'true' : undefined}
@@ -1031,7 +1041,7 @@ export function App() {
                       />
                     </div>
                   ) : null}
-                  {visitedSlots.has('album') ? (
+                  {mountedSlots.has('album') ? (
                     <div
                       className="page-keep lib-outer flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
                       data-hidden={slot !== 'album' ? 'true' : undefined}
@@ -1042,7 +1052,7 @@ export function App() {
                       />
                     </div>
                   ) : null}
-                  {visitedSlots.has('settings') ? (
+                  {mountedSlots.has('settings') ? (
                     <div
                       className="page-keep flex min-h-0 flex-1 flex-col overflow-hidden"
                       data-hidden={slot !== 'settings' ? 'true' : undefined}

@@ -565,6 +565,49 @@ describe('播放结束 / 暂停 / 清空队列', () => {
 })
 
 describe('会话恢复：把一份队列摆回去', () => {
+  function startSlowRestore() {
+    settingsStub.lastQueue = Array.from({ length: 50 }, (_, i) => i + 1)
+    settingsStub.lastQueueIndex = 20
+    for (const id of settingsStub.lastQueue) queueSongs.map.set(id, song(id))
+    // 第一首在首批范围外，延迟它的响应就能观察首批已可用、其余批次仍在请求的状态。
+    let resume!: () => void
+    queueSongs.map.set(
+      1,
+      new Promise<Song>((resolve) => {
+        resume = () => resolve(song(1))
+      })
+    )
+    const finished = playerCore.getState().restoreLastQueue()
+    return { resume, finished }
+  }
+
+  it('分批恢复中切歌，退出时仍存完整队列，补齐后继续停在用户新选的歌', async () => {
+    const { resume, finished } = startSlowRestore()
+    await flush()
+    const first = playerCore.getState()
+    expect(first.currentSong()?.id).toBe(21)
+    expect(first.queue.length).toBeLessThan(settingsStub.lastQueue.length)
+    await first.jumpTo(first.queue.findIndex((s) => s.id === 22))
+    await flushSessionState()
+    expect(patchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ lastQueue: settingsStub.lastQueue, lastQueueIndex: 21 })
+    )
+    resume()
+    await finished
+    expect(playerCore.getState().queue.map((s) => s.id)).toEqual(settingsStub.lastQueue)
+    expect(playerCore.getState().currentSong()?.id).toBe(22)
+  })
+
+  it('恢复中改播另一张歌单，旧批次返回后不改动新队列', async () => {
+    const { resume, finished } = startSlowRestore()
+    await flush()
+    await playerCore.getState().playSongs([song(99), song(100)])
+    resume()
+    await finished
+    expect(playerCore.getState().queue.map((s) => s.id)).toEqual([99, 100])
+    expect(playerCore.getState().currentSong()?.id).toBe(99)
+  })
+
   it('restoreQueue 摆好队列与游标，但不出声、也不进加载态', () => {
     playerCore.getState().restoreQueue([song(1), song(2), song(3)], 1, { type: 'album', key: '9' })
 
