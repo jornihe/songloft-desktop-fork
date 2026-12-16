@@ -15,7 +15,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { app, net } from 'electron'
-import { parseFile, type IAudioMetadata, type ILyricsTag } from 'music-metadata'
+import { lyricsToLrc, parseFile, type IAudioMetadata, type ILyricsTag } from 'music-metadata'
 
 import type { RemoteMetaRequest } from '@shared/ipc'
 import type { LyricPayload } from '@shared/types'
@@ -318,28 +318,36 @@ export function localDataUrl(mime: string, bytes: Uint8Array): string | null {
   return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
 }
 
-/** 同步歌词帧的毫秒时间戳 → LRC 的 `[mm:ss.xx]` */
-function lrcTime(ms: number): string {
-  const minutes = Math.floor(ms / 60_000)
-  const seconds = Math.floor((ms % 60_000) / 1000)
-  const hundredths = Math.floor((ms % 1000) / 10)
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`
-}
+const timedLine = /^\uFEFF?[ \t]*\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]/m
+const lyricTag = /^(?:ULT|USLT|©lyr|LYRICS|UNSYNCEDLYRICS|WM\/Lyrics(?:_Synchronised)?)$/i
 
-/** 取第一条有内容的歌词帧：普通文本优先，其次把同步帧折成 LRC 行 */
-export function lyricsFromTags(lyrics: readonly ILyricsTag[] | undefined): string | null {
-  for (const tag of lyrics ?? []) {
-    if (tag.text?.trim()) return tag.text
-    const lines = tag.syncText ?? []
-    if (lines.length > 0) {
-      return lines
-        .map((line) =>
-          line.timestamp == null ? line.text : `[${lrcTime(line.timestamp)}]${line.text}`
-        )
-        .join('\n')
+/** 13.3 会拆分内嵌 LRC，通用标签里不再保留 [offset:] 等原始信息。 */
+function originalLrc(native: IAudioMetadata['native']): string | null {
+  for (const tags of Object.values(native ?? {})) {
+    for (const { id, value } of tags) {
+      if (!lyricTag.test(id)) continue
+      const text = typeof value === 'object' && value && 'text' in value ? value.text : value
+      if (typeof text === 'string' && timedLine.test(text)) return text
     }
   }
   return null
+}
+
+/** 优先有时间轴的歌词。SYLT 也可能以 MPEG 帧计时，不能当作毫秒。 */
+export function lyricsFromTags(lyrics: readonly ILyricsTag[] | undefined): string | null {
+  let plain: string | null = null
+  for (const tag of lyrics ?? []) {
+    if (tag.text?.trim()) {
+      if (timedLine.test(tag.text)) return tag.text
+      plain ??= tag.text
+    }
+    if (tag.syncText?.length) {
+      const lrc = lyricsToLrc(tag, { wordTimes: true }) ?? lyricsToLrc(tag)
+      if (lrc) return lrc
+      plain ??= tag.syncText.map((line) => line.text).join('\n')
+    }
+  }
+  return plain
 }
 
 /** 同名附带文件的文件名（不含目录）；大小写留给用户所在文件系统去判 */
@@ -386,7 +394,7 @@ export function tagsToMeta(filePath: string, parsed: IAudioMetadata): LocalMeta 
     track: common.trackNumber ?? null,
     duration: duration != null && Number.isFinite(duration) ? duration : null,
     coverDataUrl: picture ? localDataUrl(picture.format, picture.data) : null,
-    lyrics: lyricsFromTags(common.lyrics)
+    lyrics: originalLrc(parsed.native) ?? lyricsFromTags(common.lyrics)
   }
 }
 
