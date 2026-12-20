@@ -10,6 +10,26 @@ import { ExtIcon } from './ui/ExtIcon'
 import { Icon } from './ui/Icon'
 import { Tooltip } from './ui/Tooltip'
 
+/** webview 内的点击不会冒泡到宿主。仅在菜单展开时监听，并把焦点留给插件页。 */
+function CloseOnFocusLeave({ close }: { close: (target: HTMLElement) => void }) {
+  useEffect(() => {
+    // 传入非聚焦目标，避免把焦点抢回按钮或再次触发 webview 的异步聚焦。
+    const dismiss = () => close(document.body)
+    const onFocus = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && event.target.tagName === 'WEBVIEW') {
+        dismiss()
+      }
+    }
+    document.addEventListener('focus', onFocus, true)
+    window.addEventListener('blur', dismiss)
+    return () => {
+      document.removeEventListener('focus', onFocus, true)
+      window.removeEventListener('blur', dismiss)
+    }
+  }, [close])
+  return null
+}
+
 export function ExtensionsToolbar({
   onOpen,
   onMusic,
@@ -95,6 +115,7 @@ export function ExtensionsToolbar({
         <PopoverPanel className="extension-popover" aria-label="扩展菜单">
           {({ close }) => (
             <>
+              <CloseOnFocusLeave close={close} />
               <div className="extension-popover-heading">扩展</div>
               <div className="extension-popover-list">
                 {menuEntries.map(({ plugin, entry, canOpen }) => {

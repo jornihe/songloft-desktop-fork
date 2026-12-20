@@ -475,8 +475,8 @@ const pluginRegistries = {
 }
 
 /**
- * 商店条目。四条刻意覆盖 `describeAction` 的四档按钮：
- *   未装「安装」/ 已装且有新版本「更新至 v1.3.0」/ 已装且最新「v0.9.3」/ 撞名「覆盖安装」
+ * 商店条目。歌词补全有新版本，豆瓣标签则模拟同版本误报。
+ * 管理页仅对前者高亮「更新」，商店卡片均保留「已安装」。
  *
  * 另有一条 `warnings` —— 私有源连不上时后端就是这么报的，界面得把它显示出来
  * （否则用户只会看到「少了几条」）。聚合模式下这条警告必然出现。
@@ -529,7 +529,7 @@ const REGISTRY_ENTRIES = [
     download_url: 'https://registry.example/douban-tags-0.9.3.zip',
     installed: true,
     installed_version: '0.9.3',
-    has_update: false,
+    has_update: true,
     source_url: 'https://registry.example/index.json',
     source_name: '官方源',
     identity: 'mock-labs',
@@ -655,13 +655,12 @@ async function handlePlugins(req, res, path) {
     if (plugin) json(res, 200, { plugin })
     else json(res, 404, { error: '插件不存在' })
   } else if (checkOne && method === 'GET') {
-    // has_update=false 有两种含义（已是最新 / 压根没声明更新源），响应分不出来 ——
-    // 所以这里统一给「没有更新」，调用方只能照这个口径显示。
+    // 电台时光机的自带更新源误报同版本，覆盖非注册表的检查路径。
     const plugin = byId(checkOne[1])
     json(res, 200, {
-      has_update: false,
+      has_update: Boolean(plugin?.update_url),
       current_version: plugin?.version ?? '',
-      remote_version: '',
+      remote_version: plugin?.update_url ? plugin.version : '',
       download_url: ''
     })
   } else if (deleteOne && method === 'DELETE') {
@@ -714,7 +713,11 @@ async function handlePlugins(req, res, path) {
       })
     })
   } else if (path === '/api/v1/jsplugins/registry/install' && method === 'POST') {
-    void readJsonBody(req).then((body) =>
+    void readJsonBody(req).then((body) => {
+      // 只修改 mock 插件表，保留过期的注册表缓存，验证刷新后不会重新误报。
+      const row = REGISTRY_ENTRIES.find((entry) => entry.download_url === body?.download_url)
+      const plugin = PLUGIN_WIRE.find((entry) => entry.entry_path === row?.entry_path)
+      if (row?.installed && plugin) plugin.version = row.version
       json(res, 200, {
         total: 1,
         success: 1,
@@ -725,14 +728,14 @@ async function handlePlugins(req, res, path) {
               String(body?.download_url ?? '')
                 .split('/')
                 .pop() ?? 'plugin.zip',
-            plugin: PLUGIN_WIRE[0],
+            plugin: plugin ?? PLUGIN_WIRE[0],
             error: '',
             success: true
           }
         ],
         message: '安装成功'
       })
-    )
+    })
   } else if (path === '/api/v1/jsplugins/upload' && method === 'POST') {
     json(res, 200, { total: 1, success: 1, failed: 0, results: [], message: '安装成功' })
   } else if (path === '/api/v1/settings/plugin-order') {

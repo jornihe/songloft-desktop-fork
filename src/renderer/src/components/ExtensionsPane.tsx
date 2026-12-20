@@ -9,7 +9,7 @@ import { useSettings } from '@/state/useSettings'
 import { toast } from '@/state/useToasts'
 import { getGithubProxy } from '@/api/endpoints'
 import type { InstalledExt } from '@/lib/extensions'
-import type { PluginUpdateInfo } from '@/lib/plugin-updates'
+import { updateBeatInstalled, type PluginUpdateInfo } from '@/lib/plugin-updates'
 import { pluginToInstalledExt } from '@/lib/plugin-view'
 import { togglePlugin, uninstallPlugin } from '@/lib/plugin-actions'
 import {
@@ -26,10 +26,18 @@ import { ExtensionsStore } from './ExtensionsStore'
 const UPDATE_CHECK_MS = 5 * 60 * 1000
 
 function availableUpdate(plugin: JSPlugin, info: PluginUpdateInfo | undefined) {
-  if (!info || (info.source !== 'self' && !info.downloadUrl) || info.version === plugin.version)
-    return undefined
-  const comparison = comparePluginVersions(info.version, plugin.version)
-  return comparison === null || comparison > 0 ? info : undefined
+  if (!info || (info.source !== 'self' && !info.downloadUrl)) return undefined
+  return updateBeatInstalled(info.version, plugin.version) ? info : undefined
+}
+
+/** 检查过程中切服、卸载或升级的插件不能再接受旧响应。 */
+function stillInstalled(api: ApiClient, plugin: JSPlugin) {
+  const { client, baseUrl } = useAuth.getState()
+  const { plugins, loadedFor } = usePlugins.getState()
+  if (client !== api || loadedFor !== baseUrl) return false
+  return plugins.some(
+    (p) => p.id === plugin.id && p.entryPath === plugin.entryPath && p.version === plugin.version
+  )
 }
 
 export function ExtensionsPane({
@@ -58,7 +66,8 @@ export function ExtensionsPane({
   const keepAlive = usePlugins((s) => s.keepAlive)
   const storeLoading = usePlugins((s) => s.loading)
   const storeError = usePlugins((s) => s.error)
-  const updates = usePluginUpdates((s) => s.updates)
+  const baseUrl = useAuth((s) => s.baseUrl)
+  const updates = usePluginUpdates((s) => (s.loadedFor === baseUrl ? s.updates : undefined))
   const [installAction, setInstallAction] = useState<{
     id: string
     kind: 'update' | 'reinstall'
@@ -82,19 +91,21 @@ export function ExtensionsPane({
     if (!api || installLock.current) return
     const proxy = await getGithubProxy(api).catch(() => '')
     if (useAuth.getState().client !== api || installLock.current) return
-    const installed = usePlugins.getState().plugins
+    const { plugins: installed, loadedFor } = usePlugins.getState()
+    if (loadedFor !== useAuth.getState().baseUrl) return
     const updates = usePluginUpdates.getState()
     await Promise.allSettled([
-      updates.refreshRegistryUpdates(api, installed, { force, githubProxy: proxy }),
+      updates.refreshRegistryUpdates(api, { force, githubProxy: proxy }),
       ...installed
         .filter((plugin) => plugin.updateUrl)
         .map(async (plugin) => {
           const result = await checkPluginUpdate(api, plugin.id, proxy)
-          if (useAuth.getState().client !== api || installLock.current) return
-          const current = usePlugins.getState().plugins.find((p) => p.id === plugin.id)
-          if (current?.version === plugin.version && result.hasUpdate) {
-            updates.applySelfUpdate(plugin.id, result.remoteVersion)
-          }
+          if (installLock.current || !stillInstalled(api, plugin)) return
+          updates.applySelfUpdate(
+            plugin.id,
+            result.hasUpdate ? result.remoteVersion : '',
+            plugin.version
+          )
         })
     ])
   }, [])
@@ -117,7 +128,7 @@ export function ExtensionsPane({
     (p: JSPlugin): InstalledExt =>
       pluginToInstalledExt(p, {
         pinned: keepAlive.includes(p.entryPath),
-        update: availableUpdate(p, updates[p.id])?.version
+        update: availableUpdate(p, updates?.[p.id])?.version
       }),
     [keepAlive, updates]
   )
@@ -157,29 +168,30 @@ export function ExtensionsPane({
     const p = pluginById(id)
     const api = useAuth.getState().client
     if (!p || !api) return
+    const isCurrent = () => !installLock.current && stillInstalled(api, p)
     const check = async () => {
       const store = usePluginUpdates.getState()
       const proxy = await getGithubProxy(api).catch(() => '')
-      if (useAuth.getState().client !== api) return
+      if (!isCurrent()) return
       if (p.updateUrl) {
         const result = await checkPluginUpdate(api, p.id, proxy)
-        if (useAuth.getState().client !== api) return
-        if (result.hasUpdate) store.applySelfUpdate(p.id, result.remoteVersion)
+        if (!isCurrent()) return
+        store.applySelfUpdate(p.id, result.hasUpdate ? result.remoteVersion : '', p.version)
       } else {
-        await store.refreshRegistryUpdates(api, usePlugins.getState().plugins, {
+        await store.refreshRegistryUpdates(api, {
           force: true,
           githubProxy: proxy
         })
-        if (useAuth.getState().client !== api) return
+        if (!isCurrent()) return
         const error = usePluginUpdates.getState().error
         if (error) throw new Error(error)
       }
       const info = availableUpdate(p, usePluginUpdates.getState().updates[p.id])
       toast(info ? `「${p.name}」有新版 v${info.version}` : `「${p.name}」已是最新版`)
     }
-    void check().catch((e: unknown) =>
-      toast('检查更新失败', 'error', e instanceof Error ? e.message : undefined)
-    )
+    void check().catch((e: unknown) => {
+      if (isCurrent()) toast('检查更新失败', 'error', e instanceof Error ? e.message : undefined)
+    })
   }
   const installUpdate = async (api: ApiClient, plugin: JSPlugin, info: PluginUpdateInfo) => {
     const isCurrent = () => useAuth.getState().client === api

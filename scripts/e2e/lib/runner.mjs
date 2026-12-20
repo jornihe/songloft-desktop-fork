@@ -60,9 +60,28 @@ function recentEvents(list, since) {
 }
 
 async function runAction(session, step) {
-  if (!step.run) return 'OK'
   try {
-    return await session.evaluate(step.run)
+    // 独立进程的 webview 收不到宿主合成的 click。通过 CDP 点击当前可见元素中心。
+    if (step.cdpClick) {
+      const rect = await session.evaluate(
+        `window.__t.vis(${JSON.stringify(step.cdpClick)})[0]?.getBoundingClientRect().toJSON()`
+      )
+      if (!rect?.width || !rect.height) return 'NOT_FOUND:' + step.cdpClick
+      const point = {
+        x: Math.round(rect.x + rect.width / 2),
+        y: Math.round(rect.y + rect.height / 2),
+        button: 'left',
+        clickCount: 1
+      }
+      await session.send('Input.dispatchMouseEvent', { ...point, type: 'mousePressed', buttons: 1 })
+      await session.send('Input.dispatchMouseEvent', {
+        ...point,
+        type: 'mouseReleased',
+        buttons: 0
+      })
+      return 'OK'
+    }
+    return step.run ? await session.evaluate(step.run) : 'OK'
   } catch (error) {
     return `ERR ${error instanceof Error ? error.message : String(error)}`
   }

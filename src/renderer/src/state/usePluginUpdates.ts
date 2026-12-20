@@ -5,7 +5,7 @@
  * 两处看见的版本号一致。写表的规则只有三条：
  *   1. 订阅源那一档由 `refreshRegistryUpdates` 全量重扫后替换（旧的 registry 条目先丢）；
  *   2. 商店页加载完调用 `applyStoreRows` **并入**（它分页加载、只看到一小部分，不能整档替换）；
- *   3. 插件自带 updateUrl 的检查结果（`applySelfUpdate`）保留，直到刷新 / 升级清掉。
+ *   3. 插件自带 updateUrl 的成功检查只替换该插件的自带源记录。
  *
  * ★ 按 baseUrl 隔离：换服务器时旧那台的「可更新」不能留在新服务器上。
  * ★ 注册表分页大小用后端上限 100，后端对完整列表有 5 分钟缓存，翻页很便宜；
@@ -29,6 +29,7 @@ import {
 import { registryToStoreExt } from '@/lib/plugin-view'
 
 import { useAuth } from './useAuth'
+import { usePlugins } from './usePlugins'
 
 const REGISTRY_PAGE_SIZE = 100
 
@@ -47,7 +48,6 @@ export interface PluginUpdatesState {
    */
   refreshRegistryUpdates: (
     client: ApiClient,
-    installed: readonly JSPlugin[],
     options?: { force?: boolean; githubProxy?: string }
   ) => Promise<void>
   /** 商店页把已合并的两类卡片并入（不额外发网络请求；分页未加载完也不抹掉别处的更新） */
@@ -56,7 +56,7 @@ export interface PluginUpdatesState {
     installed: readonly JSPlugin[],
     githubProxy?: string
   ) => void
-  applySelfUpdate: (id: number, version: string) => void
+  applySelfUpdate: (id: number, version: string, installedVersion: string) => void
   clearUpdate: (id: number) => void
   clearAll: () => void
   reset: () => void
@@ -91,7 +91,8 @@ export const usePluginUpdates = create<PluginUpdatesState>((set, get) => {
     loading: false,
     error: null,
 
-    refreshRegistryUpdates: async (client, installed, options = {}) => {
+    refreshRegistryUpdates: async (client, options = {}) => {
+      if (useAuth.getState().client !== client) return
       const baseUrl = syncServer()
       const seq = ++refreshSeq
       set({ loading: true, error: null })
@@ -106,17 +107,21 @@ export const usePluginUpdates = create<PluginUpdatesState>((set, get) => {
             force: options.force ?? false,
             githubProxy: options.githubProxy ?? ''
           })
-          if (seq !== refreshSeq) return
+          if (seq !== refreshSeq || useAuth.getState().client !== client) return
           rows.push(...res.plugins.map(registryToStoreExt))
           total = res.total
           if (res.plugins.length === 0 || rows.length >= total) break
           page += 1
         }
-        replaceSources(updatesFromStoreRows(rows, installed, options), installed, ['registry'])
-        set({ loadedFor: baseUrl, loading: false })
+        // 分页期间插件可能已升级或卸载，按最后一页返回时的列表复核。
+        const { plugins, loadedFor } = usePlugins.getState()
+        if (loadedFor !== baseUrl) return
+        replaceSources(updatesFromStoreRows(rows, plugins, options), plugins, ['registry'])
       } catch (error) {
-        if (seq !== refreshSeq) return
-        set({ loading: false, error: error instanceof Error ? error.message : '检查更新失败' })
+        if (seq !== refreshSeq || useAuth.getState().client !== client) return
+        set({ error: error instanceof Error ? error.message : '检查更新失败' })
+      } finally {
+        if (seq === refreshSeq) set({ loading: false })
       }
     },
 
@@ -130,10 +135,10 @@ export const usePluginUpdates = create<PluginUpdatesState>((set, get) => {
       }))
     },
 
-    applySelfUpdate: (id, version) => {
+    applySelfUpdate: (id, version, installedVersion) => {
       syncServer()
       set((state) => ({
-        updates: mergePluginUpdates(state.updates, selfPluginUpdate(id, version))
+        updates: selfPluginUpdate(id, version, installedVersion, state.updates)
       }))
     },
 

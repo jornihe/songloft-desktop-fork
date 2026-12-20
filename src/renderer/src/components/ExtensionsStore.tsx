@@ -13,6 +13,7 @@ import {
   type StoreExt
 } from '@/lib/extensions'
 import { discoveryToStoreExt, registryToStoreExt } from '@/lib/plugin-view'
+import { updateBeatInstalled } from '@/lib/plugin-updates'
 import { DISCOVERY_FAILURE_TEXT, discoveryNote } from '@/lib/github-view'
 import { mergeStoreEntries } from '@/lib/store-merge'
 import { GITHUB_DISCOVERY_NAME } from '@shared/ipc'
@@ -296,9 +297,11 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
 
   const { entries, githubCount } = useMemo(() => {
     if (isGithub) return { entries: toDiscoveryCards(discovered), githubCount: 0 }
-    const installedPaths = new Set(installed.map((plugin) => plugin.entryPath))
+    const installedVersions = new Map(installed.map((plugin) => [plugin.entryPath, plugin.version]))
     const registry = (hasRegistryForView ? registryEntries : []).map((entry) => {
-      if (!pluginsLoaded || installedPaths.has(entry.entryPath)) return entry
+      const version = installedVersions.get(entry.entryPath)
+      if (version !== undefined) return { ...entry, installedVersion: version }
+      if (!pluginsLoaded) return entry
       return {
         ...entry,
         installed: false,
@@ -334,8 +337,10 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
    * 此刻只看到第一页，不能把管理页全量扫出来的其它更新抹掉。
    */
   useEffect(() => {
-    if (loading || !client || entries.length === 0) return
-    usePluginUpdates.getState().applyStoreRows(entries, usePlugins.getState().plugins, githubProxy)
+    if (loading || !client || entries.length === 0 || client !== useAuth.getState().client) return
+    const { plugins, loadedFor } = usePlugins.getState()
+    if (loadedFor !== useAuth.getState().baseUrl) return
+    usePluginUpdates.getState().applyStoreRows(entries, plugins, githubProxy)
   }, [entries, loading, client, githubProxy])
 
   /** 拉取一页。append=false 先清空（搜索/换源/刷新），append=true 追加下一页 */
@@ -573,7 +578,10 @@ export function ExtensionsStore({ onBack }: { onBack: () => void }) {
     homepage: e.homepage || e.releaseUrl,
     permissions: e.permissions ?? [],
     minHostVersion: e.minHostVersion,
-    update: e.hasUpdate ? e.version : undefined
+    update:
+      e.installed && e.hasUpdate && updateBeatInstalled(e.version, e.installedVersion ?? '')
+        ? e.version
+        : undefined
   })
   const detail = entries.find((e) => e.id === detailId) ?? null
   // 详情弹窗复用卡片那套动作口径（不兼容 > 冲突 > 更新 > 已装 > 安装），避免两处按钮行为分叉

@@ -370,6 +370,7 @@ window.__t = (() => {
         ).getAttribute('href'),
 
         /* 扩展面 */
+        extensionMenus: vis('[aria-label="扩展菜单"]').length,
         extCards: vis('[data-extension-card]').length,
         extNames: texts('[data-extension-card] .ext-card-name'),
         extBadges: texts('[data-extension-card] .ext-card-ver, [data-extension-card] .ext-badge'),

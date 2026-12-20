@@ -7,8 +7,7 @@
  * （后端按版本号比较，见服务端 resolveInstallState / discoveryInstallState）落成
  * 按**已安装插件数字 id** 索引的更新表，两页从此看同一份事实。
  *
- * ★ 只做纯映射，不碰网络、不碰 store：安装状态 / 版本比较的判定权仍在后端与商店，
- *   这里只负责「把商店那条对到本机哪一个插件、升级要带哪些参数」。
+ * 后端的已装版本可能已过期，用当前插件列表复核版本后再合并来源。
  */
 
 import { comparePluginVersions } from '@shared/github-discovery'
@@ -38,13 +37,22 @@ export interface PluginUpdateInfo {
 
 export type PluginUpdateMap = Record<number, PluginUpdateInfo>
 
+/** 远端必须比已装版本新。无法比较的非标准版本沿用来源结论，相同文本则直接排除。 */
+export function updateBeatInstalled(remote: string, installed: string): boolean {
+  const version = remote.trim()
+  const current = installed.trim()
+  if (!version || version === current) return false
+  const comparison = comparePluginVersions(version, current)
+  return comparison == null || comparison > 0
+}
+
 /**
  * 商店行 → 更新表。
  *
  * ★ 用 `entryPath` 对回本机插件：后端保证同一时刻一个入口只装一个插件，商店每一行
  *   的 `installed` 又是后端按「入口 + 身份」判过的，所以这里的匹配不会把冲突条目
  *   （installed=false）误认成本机插件的更新。
- * ★ 商店行缺水版本 / 没标 installed / 本机找不到对应插件，一律跳过 —— 宁可少提示一次，
+ * ★ 商店行缺少版本 / 没标 installed / 本机找不到对应插件，一律跳过 —— 宁可少提示一次，
  *   也不要给用户一个点下去必失败的「可更新」。
  */
 export function updatesFromStoreRows(
@@ -60,7 +68,7 @@ export function updatesFromStoreRows(
   for (const row of rows) {
     if (!row.hasUpdate || !row.installed || !row.entryPath || !row.version) continue
     const plugin = byEntry.get(row.entryPath)
-    if (!plugin) continue
+    if (!plugin || !updateBeatInstalled(row.version, plugin.version)) continue
     const source = row.sourceKind === 'github' ? 'github' : 'registry'
     const info: PluginUpdateInfo = {
       version: row.version,
@@ -97,20 +105,34 @@ export function mergePluginUpdates(
   return result
 }
 
-/** 只留仍在本机装着的插件：卸载 / 换服务器后不该留下孤儿徽标 */
+/** 已卸载或已升到目标版本时，其他来源缓存的旧徽标也应消失。 */
 export function prunePluginUpdates(
   map: PluginUpdateMap,
   installed: readonly JSPlugin[]
 ): PluginUpdateMap {
-  const ids = new Set(installed.map((plugin) => plugin.id))
+  const versions = new Map(installed.map((plugin) => [plugin.id, plugin.version]))
   const result: PluginUpdateMap = {}
   for (const [key, info] of Object.entries(map)) {
-    if (ids.has(Number(key))) result[Number(key)] = info
+    const version = versions.get(Number(key))
+    if (version !== undefined && updateBeatInstalled(info.version, version))
+      result[Number(key)] = info
   }
   return result
 }
 
-/** 单插件自带更新源那条线的结果，形状与商店来源统一 */
-export function selfPluginUpdate(id: number, version: string): PluginUpdateMap {
-  return version ? { [id]: { version, source: 'self' } } : {}
+/** 自带源刷新后只覆盖它自己的旧记录，不能用「无更新」抹掉商店查到的新版。 */
+export function selfPluginUpdate(
+  id: number,
+  version: string,
+  installedVersion: string,
+  updates: PluginUpdateMap = {}
+): PluginUpdateMap {
+  const available = updateBeatInstalled(version, installedVersion)
+  if (updates[id]?.source === 'self') {
+    const next = { ...updates }
+    if (available) next[id] = { version, source: 'self' }
+    else delete next[id]
+    return next
+  }
+  return available ? mergePluginUpdates(updates, { [id]: { version, source: 'self' } }) : updates
 }

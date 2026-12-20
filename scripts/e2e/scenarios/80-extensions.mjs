@@ -3,13 +3,20 @@
  *
  * 断言口径：
  *   · 管理页卡片来自插件列表、顺序和状态；
- *   · 商店四张卡的动作文字是「按条目状态推出来的」四档，写死成一档就会红；
+ *   · 更新入口只在管理页高亮，安装成功后恢复「重装」，商店卡片保留「已安装」；
  *   · 管理卡片可以打开对应扩展的详情；
  *   · 订阅源弹窗里 GitHub 发现那张卡的 Token 不能回填（只显示「已配置（末尾 WXYZ）」）；
  *   · 扩展页是 <webview>（独立进程），判据是「挂上了 + 蒙层撤了」，只判挂上会漏掉一直转圈。
  */
 
-import { atLeast, containsAll, exactly } from '../lib/assert.mjs'
+import { atLeast, containsAll, equals, exactly, excludes } from '../lib/assert.mjs'
+
+const openPluginMenu = (id) => ({
+  id,
+  title: '在插件页打开扩展菜单',
+  cdpClick: '[aria-label="打开扩展菜单"]',
+  expect: { extensionMenus: exactly(1), pluginWebviews: exactly(1) }
+})
 
 export default {
   id: '80-extensions',
@@ -20,8 +27,7 @@ export default {
       id: 'extensions-menu',
       title: '从顶栏打开扩展菜单',
       run: "window.__t.clickLabel('打开扩展菜单')",
-      probe: "window.__t.vis('[aria-label=扩展菜单]').length",
-      expect: { surface: exactly('native'), probe: exactly(1) }
+      expect: { surface: exactly('native'), extensionMenus: exactly(1) }
     },
     {
       id: 'pin-extension',
@@ -55,10 +61,13 @@ export default {
        * 注册表是异步拉的，断言靠轮询等到它出现（不是靠前面的 manage 步骤顺带命中）。
        */
       id: 'manage-update-action',
-      title: '管理卡片通过高亮更新按钮替换重装',
+      title: '只有真实升级的歌词补全显示高亮更新，同版本的豆瓣标签保留重装',
       timeoutMs: 15000,
-      probe: "window.__t.texts('[data-extension-card=lyric-plus] .ext-card-foot button.update')",
-      expect: { probe: containsAll('更新') }
+      probe: `({
+        updates: window.__t.vis('[data-extension-card] button.update').map(b => b.getAttribute('aria-label')),
+        reinstall: window.__t.textOf('[aria-label="重装扩展：豆瓣标签"]')
+      })`,
+      expect: { updates: equals('更新扩展：歌词补全'), reinstall: exactly('重装') }
     },
     {
       id: 'manage-detail',
@@ -66,7 +75,7 @@ export default {
       run: "window.__t.clickLabel('扩展详情：豆瓣标签')",
       expect: {
         modals: exactly(1),
-        modalText: containsAll('豆瓣标签', 'v0.9.3')
+        modalText: containsAll('豆瓣标签', 'v0.9.3', '检查更新')
       }
     },
     {
@@ -74,6 +83,32 @@ export default {
       title: 'Esc 关闭扩展详情',
       run: "window.__t.key('Escape')",
       expect: { modals: exactly(0) }
+    },
+    {
+      id: 'self-update-detail',
+      title: '自带更新源也复核版本',
+      run: "window.__t.clickLabel('扩展详情：电台时光机')",
+      expect: { modalText: containsAll('电台时光机', '检查更新') }
+    },
+    {
+      id: 'self-update-check',
+      title: '手动检查同版本时提示已是最新版',
+      run: "window.__t.clickIn('.exd-dialog', 'button', '检查更新')",
+      probe: `window.__t.textOf('[aria-label="提示消息"]')`,
+      expect: { probe: containsAll('「电台时光机」已是最新版') }
+    },
+    {
+      id: 'self-update-close',
+      title: '关闭自带更新源详情',
+      run: "window.__t.key('Escape')",
+      expect: { modals: exactly(0) }
+    },
+    {
+      id: 'manage-update-complete',
+      title: '通过 mock 升级歌词补全，版本刷新后按钮恢复重装',
+      run: "window.__t.clickLabel('更新扩展：歌词补全')",
+      probe: `window.__t.textOf('[aria-label="重装扩展：歌词补全"]:enabled')`,
+      expect: { extBadges: containsAll('v1.3.0'), probe: exactly('重装') }
     },
     {
       id: 'extensions-store',
@@ -91,6 +126,19 @@ export default {
       title: '商店维持已安装状态',
       probe: "window.__t.vis('.ext-card button.update').length",
       expect: { probe: exactly(0) }
+    },
+    {
+      id: 'store-detail-same-version',
+      title: '商店详情过滤注册表误报的同版本更新',
+      run: "window.__t.click('.ext-card', '豆瓣标签')",
+      probe: "window.__t.texts('.exd-dialog .ext-badge')",
+      expect: { modalText: containsAll('豆瓣标签', '已安装'), probe: excludes('可更新') }
+    },
+    {
+      id: 'store-detail-close',
+      title: '关闭商店详情',
+      run: "window.__t.key('Escape')",
+      expect: { modals: exactly(0) }
     },
     {
       id: 'store-refresh-preserves-list',
@@ -145,12 +193,29 @@ export default {
         pluginOverlays: exactly(0)
       }
     },
+    openPluginMenu('menu-before-guest'),
+    {
+      id: 'menu-guest-click',
+      title: '真实点击 webview，菜单收起且插件页保留',
+      cdpClick: 'webview',
+      expect: { extensionMenus: exactly(0), pluginWebviews: exactly(1) }
+    },
+    openPluginMenu('menu-before-blur'),
+    {
+      id: 'menu-window-blur',
+      title: '模拟窗口失焦，菜单收起且插件页保留',
+      run: "window.dispatchEvent(new Event('blur')); 'OK'",
+      expect: { extensionMenus: exactly(0), pluginWebviews: exactly(1) }
+    },
+    openPluginMenu('menu-before-host'),
     {
       id: 'manage-keeps-page',
-      title: '回扩展管理：扩展页只是藏起来，没有被销毁',
-      run: "window.__t.clickLabel('返回扩展')",
+      title: '一次点击宿主的返回按钮，同时收起菜单并保留扩展页',
+      cdpClick: '[aria-label="返回扩展"]',
       timeoutMs: 8000,
       expect: {
+        extensionMenus: exactly(0),
+        extCards: exactly(3),
         /* 挂在 DOM 里（1），但不在可见面里（0）—— 证明是「切显隐」而不是「卸载重建」 */
         pluginWebviewsAll: exactly(1),
         pluginWebviews: exactly(0)
