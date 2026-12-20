@@ -396,10 +396,10 @@ export class ConfigStore {
      * 写盘改成「50ms 合并 + 异步」之后，磁盘在窗口期内是落后的：一次 mutate 刚改完
      * 还没写下去，紧接着的第二次 mutate 若照旧 `load()` 磁盘，就会把前一次改动整个
      * 抹掉。实测症状是「退出登录 → 切换账号」时账号框空了（凭据的 set 被随后一次
-     * 无关写入覆盖）。没有脏标记时才从磁盘重读 —— 那时磁盘是最新的，读回来是为了
-     * 让本进程看到别的实例刚写下的值。
+     * 无关写入覆盖）。persistAsync 取快照后就会清除 dirty，直到 rename 完成之前
+     * 磁盘仍可能是旧值。只有本实例没有待写和正在写入的改动时，才读取其他实例的更新。
      */
-    const base = this.dirty ? structuredClone(this.data) : this.load()
+    const base = this.dirty || this.writing ? structuredClone(this.data) : this.load()
     change(base)
     this.data = base
     this.persist()
