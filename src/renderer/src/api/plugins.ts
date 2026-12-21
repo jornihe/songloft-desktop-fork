@@ -19,6 +19,11 @@ import {
 } from '@shared/plugin'
 import type { ApiClient } from './client'
 
+// 检查版本和刷新商店都需要服务端向远程源查询，给多源请求和响应传输留出余量。
+const PLUGIN_CHECK_TIMEOUT_MS = 60_000
+// 安装和更新还要等待服务端下载插件包（最多 60 秒）并激活（最多 30 秒）。
+const PLUGIN_INSTALL_TIMEOUT_MS = 120_000
+
 /* ─────────────────────────── 已安装的插件 ─────────────────────────── */
 
 export function listPlugins(client: ApiClient): Promise<JSPlugin[]> {
@@ -77,9 +82,6 @@ export interface PluginUpdateCheck {
  * ★ `has_update=false` 有两种含义，**响应分不出来**：已是最新版，或这个插件压根没声明远程
  *   更新源（manifest 里的 updateUrl，见 jsplugin/auto_update.go）。所以调用方的文案只能说
  *   「已是最新版」，别去断言「有更新源但无新版」。
- *
- * 它背后要去 GitHub 拉 release，可能慢（上游给 45s 超时）；本客户端的 fetch 层一律不设超时
- * （全仓如此），所以调用方要自己把「正在检查」这个状态显示出来。
  */
 export function checkPluginUpdate(
   client: ApiClient,
@@ -93,7 +95,7 @@ export function checkPluginUpdate(
       current_version?: string
       remote_version?: string
       download_url?: string
-    }>(`/jsplugins/${id}/check-update${query}`)
+    }>(`/jsplugins/${id}/check-update${query}`, { timeoutMs: PLUGIN_CHECK_TIMEOUT_MS })
     .then((res) => ({
       hasUpdate: Boolean(res.has_update),
       currentVersion: res.current_version ?? '',
@@ -116,6 +118,7 @@ export function updatePlugin(
   return client
     .request<{ plugin: PluginWire }>(`/jsplugins/${id}/update`, {
       method: 'POST',
+      timeoutMs: PLUGIN_INSTALL_TIMEOUT_MS,
       body: { github_proxy: options.githubProxy ?? '', force: options.force ?? false }
     })
     .then((res) => toPlugin(res.plugin))
@@ -306,6 +309,7 @@ export function updateAllPlugins(
   return client
     .request<PluginBatchUpdateWire>('/jsplugins/update-all', {
       method: 'POST',
+      timeoutMs: PLUGIN_INSTALL_TIMEOUT_MS,
       body: { github_proxy: options.githubProxy ?? '', force: options.force ?? false }
     })
     .then((res) => ({
@@ -519,9 +523,6 @@ export interface RegistryQuery {
   githubProxy?: string
 }
 
-// 服务端最多花 30 秒拉取订阅源，客户端还需给响应传输留出余量。
-const REGISTRY_REFRESH_TIMEOUT_MS = 35_000
-
 export function refreshRegistry(
   client: ApiClient,
   query: RegistryQuery = {}
@@ -535,7 +536,7 @@ export function refreshRegistry(
       warnings?: string[]
     }>('/jsplugins/registry/refresh', {
       method: 'POST',
-      timeoutMs: REGISTRY_REFRESH_TIMEOUT_MS,
+      timeoutMs: PLUGIN_CHECK_TIMEOUT_MS,
       body: {
         all_sources: !query.sourceUrl,
         registry_url: query.sourceUrl ?? '',
@@ -599,6 +600,7 @@ export function installFromRegistry(
   return client
     .request<PluginUploadWire>('/jsplugins/registry/install', {
       method: 'POST',
+      timeoutMs: PLUGIN_INSTALL_TIMEOUT_MS,
       body: {
         download_url: params.downloadUrl,
         source_url: params.sourceUrl ?? '',
