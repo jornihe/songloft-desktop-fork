@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Song } from '@shared/types'
 import type { ApiClient } from '@/api/client'
-import { getPlaylistSongs } from '@/api/endpoints'
+import { getAllPlaylistSongs } from '@/api/endpoints'
 import {
   loadSourceQuality,
   musicSourceError,
@@ -81,8 +81,11 @@ export function OnlineSearchResults({
           if (!controller.signal.aborted)
             setError(musicSourceError(cause, source, '搜索失败，请重试'))
         })
-      void getPlaylistSongs(client, FAVORITE_PLAYLIST_ID, { keyword: query, limit: 500 })
-        .then(({ songs }) => {
+      void getAllPlaylistSongs(client, FAVORITE_PLAYLIST_ID, {
+        keyword: query,
+        signal: controller.signal
+      })
+        .then((songs) => {
           if (!controller.signal.aborted) setStoredFavorites(songs)
         })
         .catch(() => undefined)

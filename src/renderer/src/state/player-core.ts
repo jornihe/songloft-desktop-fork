@@ -1542,7 +1542,13 @@ export const playerCore = create<PlayerState>((set, get) => {
       const next = removeQueueIndexes(before, indexes)
       if (next.removedCurrent) cancelQueueRequest()
       if (!next.removedCurrent) {
-        set({ queue: next.queue, order: next.order, cursor: next.cursor })
+        // 即使此时没有当前曲，删空后也要清掉歌单归属，避免详情页误判为仍在播放。
+        set({
+          queue: next.queue,
+          order: next.order,
+          cursor: next.cursor,
+          context: next.queue.length === 0 ? null : before.context
+        })
         return
       }
 
@@ -1556,6 +1562,7 @@ export const playerCore = create<PlayerState>((set, get) => {
         queue: next.queue,
         order: next.order,
         cursor: next.cursor,
+        context: song ? before.context : null,
         playing: false,
         buffering: false,
         status: null,
@@ -1626,6 +1633,7 @@ export const playerCore = create<PlayerState>((set, get) => {
         queue: [],
         order: [],
         cursor: -1,
+        context: null,
         playing: false,
         buffering: false,
         currentTime: 0,

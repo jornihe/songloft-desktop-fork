@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import type { PlaybackContext, Song as ServerSong } from '@shared/types'
-import { getPlaylistSongs } from '@/api/endpoints'
+import { getAllPlaylistSongs } from '@/api/endpoints'
 import { sec as secOf } from '@/lib/format'
 import { useSongRows } from '@/lib/use-song-rows'
 import type { LibraryRow } from '@/lib/song-row'
@@ -108,7 +108,6 @@ export function PlaylistDetail({
   const navigate = useUi((s) => s.navigate)
   const [dim, setDim] = useState('')
   const [showHidden, setShowHidden] = useState(false)
-  const [playId, setPlayId] = useState('')
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [editing, setEditing] = useState(false)
@@ -146,33 +145,37 @@ export function PlaylistDetail({
   // 首屏在途：初值 true 让 effect 执行前的首帧就显示骨架；刷新 / 保活重拉不再点亮，
   // 否则手上已有旧歌时会先抹成灰块（判据见 isFirstLoad）。
   const [songsLoading, setSongsLoading] = useState(true)
-  // 请求序号：手动刷新与切页重取可能同时在途，旧响应不许覆盖新响应（也不许冒充成功/失败）
-  const loadReqRef = useRef(0)
+  // 刷新、换歌单或卸载时取消前一次分页，防止旧响应覆盖新结果。
+  const loadReqRef = useRef<AbortController | null>(null)
   const loadSongs = useCallback((): Promise<'ok' | 'failed' | 'stale'> => {
-    const token = ++loadReqRef.current
+    loadReqRef.current?.abort()
     if (!client) {
       setRawSongs([])
       setSongsLoading(false)
       return Promise.resolve('failed')
     }
-    return getPlaylistSongs(client, plId, { limit: 500 })
-      .then((res) => {
-        if (token !== loadReqRef.current) return 'stale' as const
+    const controller = new AbortController()
+    loadReqRef.current = controller
+    const { signal } = controller
+    return getAllPlaylistSongs(client, plId, { signal })
+      .then((songs) => {
+        if (signal.aborted) return 'stale' as const
         markFresh(`playlist:${plId}`)
-        setRawSongs(res.songs)
+        setRawSongs(songs)
         setLoadFailed(false)
         setSongsLoading(false)
         return 'ok' as const
       })
       .catch(() => {
-        if (token !== loadReqRef.current) return 'stale' as const
+        if (signal.aborted) return 'stale' as const
         setLoadFailed(true)
         setSongsLoading(false)
         return 'failed' as const
       })
   }, [client, plId])
   useEffect(() => {
-    loadSongs()
+    void loadSongs()
+    return () => loadReqRef.current?.abort()
   }, [loadSongs])
   // 页面保活后的切回：歌单内容过期才静默重拉（上传封面等写操作已同步更新，TTL 内零请求）
   useStaleReload(Boolean(active), [{ key: `playlist:${plId}`, reload: () => loadSongs() }])
@@ -194,7 +197,6 @@ export function PlaylistDetail({
   const reload = () => {
     if (refreshing) return
     setRefreshing(true)
-    setPlayId('')
     // 滚动层=page-keep：列表根已切 flow 外滚形态，不再自身可滚
     scrollTop()
     clearSel()
@@ -234,7 +236,6 @@ export function PlaylistDetail({
     if (!s) return
     // 本地先摘掉（界面即时反馈），后端成功与否 store 自带 toast
     setRawSongs((list) => list.filter((x) => String(x.id) !== id))
-    if (playId === id) setPlayId('')
     setSelIds((prev) => {
       if (!prev.has(id)) return prev
       const next = new Set(prev)
@@ -246,20 +247,11 @@ export function PlaylistDetail({
   }
 
   const songById = (id: string) => songs.find((s) => s.id === id) || null
-  const rawById = (id: string) => rawSongs.find((s) => String(s.id) === id) || null
+  const originals = useMemo(() => new Map(rawSongs.map((s) => [String(s.id), s])), [rawSongs])
+  const rawById = (id: string) => originals.get(id)
 
   // ── 播放接线：以展示顺序为队列（usePlayer 真源；播放上下文标歌单，服务 play-history）──
   const playCtx: PlaybackContext = { type: 'playlist', key: String(plId) }
-  const rawSorted = useMemo(() => {
-    const byId = new Map(rawSongs.map((s) => [String(s.id), s]))
-    return songs.map((r) => byId.get(r.id)).filter((s): s is ServerSong => s !== undefined)
-  }, [songs, rawSongs])
-  const playRow = (id: string) => {
-    const idx = songs.findIndex((r) => r.id === id)
-    if (idx < 0) return
-    setPlayId(id)
-    void usePlayer.getState().playSongs(rawSorted, idx, playCtx)
-  }
   const queueSong = (song: ServerSong, position: 'next' | 'end') => {
     usePlayer.getState().addToQueue([song], position)
   }
@@ -268,6 +260,12 @@ export function PlaylistDetail({
     const cur = s.currentSong()
     return cur ? String(cur.id) : null
   })
+  // 暂停时保留歌单归属，切换来源或清空队列后恢复为「播放全部」。
+  const isCurrentPlaylist = usePlayer(
+    (s) => s.cursor >= 0 && s.context?.type === 'playlist' && s.context.key === String(plId)
+  )
+  const playerPlaying = usePlayer((s) => s.playing)
+  const playing = isCurrentPlaylist && playerPlaying
 
   const menuAct = (k: string) => {
     if (!menu) return
@@ -321,30 +319,46 @@ export function PlaylistDetail({
   useRmenu(menu, setMenu, menuRef, { paneRef, ctxSel: '[data-rmenu],[data-sid]' })
 
   const live = songs
-  const visible = live
-    .filter((s) => {
-      if (!showHidden && s.hid) return false
-      if (!q) return true
-      return (
-        s.t.toLowerCase().includes(q.toLowerCase()) || s.r.toLowerCase().includes(q.toLowerCase())
-      )
-    })
-    .sort((a, b) => {
-      const ka = dim === 'artist' ? a.r : dim === 'album' ? a.b : a.gen || ''
-      const kb = dim === 'artist' ? b.r : dim === 'album' ? b.b : b.gen || ''
-      if (dim && ka !== kb) return ka.localeCompare(kb, 'zh')
-      // 加入时间 早 → 晚（默认）/ 晚 → 早：缺 added_at 的行一律沉底
-      if (sortIdx === 0 || sortIdx === 1) {
-        const miss = sortIdx === 0 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY
-        const ts = (s: LibraryRow) => (s.adAt ? Date.parse(s.adAt) : miss)
-        return sortIdx === 0 ? ts(a) - ts(b) : ts(b) - ts(a)
-      }
-      if (sortIdx === 3) return a.r.localeCompare(b.r, 'zh')
-      if (sortIdx === 4) return a.b.localeCompare(b.b, 'zh')
-      if (sortIdx === 5) return secOf(b.d) - secOf(a.d)
-      if (sortIdx === 6) return (b.yr ?? 0) - (a.yr ?? 0)
-      return a.t.localeCompare(b.t, 'zh')
-    })
+  const visible = useMemo(
+    () =>
+      live
+        .filter((s) => {
+          if (!showHidden && s.hid) return false
+          if (!q) return true
+          return (
+            s.t.toLowerCase().includes(q.toLowerCase()) ||
+            s.r.toLowerCase().includes(q.toLowerCase())
+          )
+        })
+        .sort((a, b) => {
+          const ka = dim === 'artist' ? a.r : dim === 'album' ? a.b : a.gen || ''
+          const kb = dim === 'artist' ? b.r : dim === 'album' ? b.b : b.gen || ''
+          if (dim && ka !== kb) return ka.localeCompare(kb, 'zh')
+          // 加入时间 早 → 晚（默认）/ 晚 → 早：缺 added_at 的行一律沉底
+          if (sortIdx === 0 || sortIdx === 1) {
+            const miss = sortIdx === 0 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY
+            const ts = (s: LibraryRow) => (s.adAt ? Date.parse(s.adAt) : miss)
+            return sortIdx === 0 ? ts(a) - ts(b) : ts(b) - ts(a)
+          }
+          if (sortIdx === 3) return a.r.localeCompare(b.r, 'zh')
+          if (sortIdx === 4) return a.b.localeCompare(b.b, 'zh')
+          if (sortIdx === 5) return secOf(b.d) - secOf(a.d)
+          if (sortIdx === 6) return (b.yr ?? 0) - (a.yr ?? 0)
+          return a.t.localeCompare(b.t, 'zh')
+        }),
+    [live, showHidden, q, dim, sortIdx]
+  )
+
+  // 按整份筛选结果建队列，包含尚未滚入视口的行，并保持页面上的排序。
+  const rawSorted = useMemo(
+    () => visible.map((r) => originals.get(r.id)).filter((s): s is ServerSong => s !== undefined),
+    [visible, originals]
+  )
+  const playRow = (id: string) => {
+    const idx = rawSorted.findIndex((s) => String(s.id) === id)
+    if (idx < 0) return
+    void usePlayer.getState().playSongs(rawSorted, idx, playCtx)
+  }
 
   // 无限滚动分页（详情列表为外滚形态：滚动层是详情根自身，列表根 flow 不自带滚动，
   // 哨兵由 footer 渲染在根内）。换歌单 / 改搜索 / 隐藏切换重置；纯排序与分类分组不重置。
@@ -373,14 +387,14 @@ export function PlaylistDetail({
     () => visible.filter((s) => pickedIds.has(s.id)),
     [visible, pickedIds]
   )
-  const pickedRaw = useMemo(() => {
-    const byId = new Map(rawSongs.map((s) => [String(s.id), s]))
-    return pickedSongs.map((r) => byId.get(r.id)).filter((s): s is ServerSong => s !== undefined)
-  }, [pickedSongs, rawSongs])
+  const pickedRaw = useMemo(
+    () => rawSorted.filter((song) => pickedIds.has(String(song.id))),
+    [rawSorted, pickedIds]
+  )
   const pickedFavAll = pickedSongs.length > 0 && pickedSongs.every((s) => favs.has(s.id))
 
   // Ctrl/⌘+A 两段式全选（lib/use-select-all-shortcut，旧 renderer 同口径）：整份筛选虽然
-  // 都在手（≤500 一次拉全），但无限滚动只渲染了前几页 ——「第一下选已渲染的，再按一次
+  // 都在手（分页拉全），但无限滚动只渲染了前几页 ——「第一下选已渲染的，再按一次
   // 扩到整份」的分层照旧成立。
   useSelectAllShortcut({
     active: Boolean(active),
@@ -401,7 +415,6 @@ export function PlaylistDetail({
   // ── 多选操作条的动作（播放 / 入队按可见行序；收藏与移除复用本页既有口径）──
   const playPicked = () => {
     if (!pickedRaw.length) return
-    setPlayId(pickedSongs[0].id)
     void usePlayer.getState().playSongs(pickedRaw, 0, playCtx)
     notify('播放选中的 ' + pickedSongs.length + ' 首 · 从「' + pickedSongs[0].t + '」开始')
   }
@@ -421,7 +434,6 @@ export function PlaylistDetail({
     const ids = new Set(pickedSongs.map((s) => s.id))
     // 本地先摘掉（界面即时反馈），后端成功与否 store 自带 toast
     setRawSongs((list) => list.filter((x) => !ids.has(String(x.id))))
-    if (playId && ids.has(playId)) setPlayId('')
     for (const row of pickedSongs) {
       void usePlaylists.getState().removeSong(plId, Number(row.id))
     }
@@ -456,11 +468,9 @@ export function PlaylistDetail({
     { id: 'album', label: '专辑', count: new Set(live.map((s) => s.b)).size },
     { id: 'genre', label: '流派', count: new Set(live.map((s) => s.gen)).size }
   ]
-  // 正在播时主按钮变「停止播放」+ 暂停图标；播放态落在 playId 上（原稿 pdSyncBtns）
-  const playing = !!playId
+  const mainLabel = playing ? '停止播放' : isCurrentPlaylist ? '继续播放' : '播放全部'
   const playAll = () => {
-    if (playId) {
-      // 再点一次主按钮 = 暂停 / 继续（播放态归播放器，本页只标记「从这份歌单起播过」）
+    if (isCurrentPlaylist) {
       void usePlayer.getState().toggle()
       return
     }
@@ -468,7 +478,6 @@ export function PlaylistDetail({
       notify('这个歌单里没有可播放的歌')
       return
     }
-    setPlayId(visible[0].id)
     void usePlayer.getState().playSongs(rawSorted, 0, playCtx)
     scrollTop()
     notify(
@@ -525,10 +534,16 @@ export function PlaylistDetail({
           </div>
           <div className="pd-sub mt-[3px] text-label text-ink-3">{sub}</div>
           <div className="items-center flex flex-none flex-wrap gap-1.5 mt-[9px]">
-            <Tooltip content={playing ? '停止播放这个歌单' : '从第一首开始播这个歌单'}>
-              <button className={BTN_SOLID} onClick={playAll}>
+            <Tooltip
+              content={isCurrentPlaylist ? mainLabel + '这个歌单' : '从第一首开始播这个歌单'}
+            >
+              <button
+                className={BTN_SOLID}
+                onClick={playAll}
+                disabled={!isCurrentPlaylist && songsLoading}
+              >
                 <Icon name={playing ? 'i-pause' : 'i-play'} />
-                {playing ? '停止播放' : '播放全部'}
+                {mainLabel}
               </button>
             </Tooltip>
             <button
@@ -696,7 +711,7 @@ export function PlaylistDetail({
             flow
             songs={inf.items}
             view={view}
-            current={currentId ?? playId}
+            current={currentId}
             selected={null}
             selection={pickedIds}
             /* 单击 / Ctrl / Shift 的选中语义在库层裁决（见 LibraryList.rowClick）；
@@ -705,17 +720,14 @@ export function PlaylistDetail({
               setAllPicked(false)
               setSelIds(new Set(ids))
             }}
-            /* 多选模型接管了单击（不再点亮 playId 高亮）；起播由双击 / 菜单承担 */
+            /* 多选模型接管了单击，起播由双击 / 菜单承担 */
             onSelect={() => undefined}
             withSrc
             withAct
             favs={favs}
             moreId={menu?.id}
             footer={<InfiniteFoot inf={inf} />}
-            onPlay={(id) => {
-              setPlayId(id)
-              playRow(id)
-            }}
+            onPlay={playRow}
             onFav={toggleFav}
             onMore={openMenu}
           />

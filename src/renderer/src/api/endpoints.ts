@@ -555,16 +555,18 @@ export function deletePlaylist(client: ApiClient, id: number, deleteSongs = fals
   })
 }
 
+interface PlaylistSongOptions {
+  limit?: number
+  sort?: string
+  order?: 'asc' | 'desc'
+  keyword?: string
+  signal?: AbortSignal
+}
+
 export function getPlaylistSongs(
   client: ApiClient,
   id: number,
-  options: {
-    limit?: number
-    offset?: number
-    sort?: string
-    order?: 'asc' | 'desc'
-    keyword?: string
-  } = {}
+  options: PlaylistSongOptions & { offset?: number } = {}
 ): Promise<SongListResponse> {
   return client.request<SongListResponse>(`/playlists/${id}/songs`, {
     query: {
@@ -574,8 +576,33 @@ export function getPlaylistSongs(
       order: options.order,
       keyword: options.keyword || undefined
     },
+    signal: options.signal
+      ? AbortSignal.any([options.signal, AbortSignal.timeout(LIST_TIMEOUT_MS)])
+      : undefined,
     timeoutMs: LIST_TIMEOUT_MS
   })
+}
+
+/** 按实际返回的首数续页，兼容单页上限小于请求值的服务器。 */
+export async function getAllPlaylistSongs(
+  client: ApiClient,
+  id: number,
+  options: PlaylistSongOptions = {}
+): Promise<Song[]> {
+  const songs: Song[] = []
+  for (;;) {
+    options.signal?.throwIfAborted()
+    const page = await getPlaylistSongs(client, id, {
+      ...options,
+      limit: options.limit ?? 500,
+      offset: songs.length
+    })
+    const items = page.songs ?? []
+    songs.push(...items)
+    if (songs.length >= (page.total ?? 0)) return songs
+    // 仍有未取回的歌曲时，不能把半份列表当成完整的播放队列。
+    if (!items.length) throw new Error('歌单曲目没有加载完整，请重试')
+  }
 }
 
 export function getPlaylistSongIds(

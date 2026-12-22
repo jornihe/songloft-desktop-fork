@@ -543,7 +543,7 @@ describe('播放结束 / 暂停 / 清空队列', () => {
   })
 
   it('清空队列把源摘掉、状态归零', async () => {
-    await playerCore.getState().playSongs([song(1)], 0, null)
+    await playerCore.getState().playSongs([song(1)], 0, { type: 'playlist', key: '3' })
     media.emit('playing')
 
     playerCore.getState().clearQueue()
@@ -552,6 +552,43 @@ describe('播放结束 / 暂停 / 清空队列', () => {
     expect(playerCore.getState().cursor).toBe(-1)
     expect(playerCore.getState().playing).toBe(false)
     expect(playerCore.getState().currentSong()).toBeNull()
+    expect(playerCore.getState().context).toBeNull()
+  })
+
+  it('删掉正在播的最后一首后清掉播放上下文', async () => {
+    await playerCore.getState().playSongs([song(1)], 0, { type: 'playlist', key: '3' })
+    media.emit('playing')
+
+    playerCore.getState().removeFromQueue([0])
+
+    expect(playerCore.getState().cursor).toBe(-1)
+    expect(playerCore.getState().playing).toBe(false)
+    expect(playerCore.getState().context).toBeNull()
+  })
+
+  it('没有当前曲时删空队列也清掉播放上下文', () => {
+    playerCore.setState({
+      queue: [song(1)],
+      order: [0],
+      cursor: -1,
+      context: { type: 'playlist', key: '3' }
+    })
+
+    playerCore.getState().removeFromQueue([0])
+
+    expect(playerCore.getState().context).toBeNull()
+  })
+
+  it('删除部分歌曲时，无论当前曲是否被删都保留歌单归属', async () => {
+    const context = { type: 'playlist', key: '3' } as const
+    await playerCore.getState().playSongs([song(1), song(2), song(3)], 0, context)
+
+    playerCore.getState().removeFromQueue([2])
+    expect(playerCore.getState().context).toEqual(context)
+    playerCore.getState().removeFromQueue([0])
+    expect(playerCore.getState().currentSong()?.id).toBe(2)
+    expect(playerCore.getState().context).toEqual(context)
+    await flush()
   })
 
   it('音量钳在 0–1 并落到元素上', async () => {

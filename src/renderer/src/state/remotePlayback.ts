@@ -5,9 +5,9 @@ import type { ApiClient } from '@/api/client'
 import {
   addSongsToPlaylist,
   createPlaylist,
+  getAllPlaylistSongs,
   getPlaylist,
   getPlaylistSongIds,
-  getPlaylistSongs,
   getSong,
   removeSongFromPlaylist,
   reorderPlaylistSongs,
@@ -147,20 +147,8 @@ function readQueue(key: string): QueueItem[] {
 }
 
 export async function loadRemotePlaylist(client: ApiClient, id: number): Promise<QueueItem[]> {
-  const queue: QueueItem[] = []
-  for (let offset = 0; ;) {
-    const page = await getPlaylistSongs(client, id, {
-      limit: 500,
-      offset,
-      sort: 'position',
-      order: 'asc'
-    })
-    const songs = page.songs ?? []
-    queue.push(...songs.map((song) => makeQueueItem(song)))
-    offset += songs.length
-    if (offset >= page.total) return queue
-    if (!songs.length) throw new Error('歌单曲目没有加载完整，请重试')
-  }
+  const songs = await getAllPlaylistSongs(client, id, { sort: 'position', order: 'asc' })
+  return songs.map((song) => makeQueueItem(song))
 }
 
 function resolveTrack(client: ApiClient, item: QueueItem): Promise<Song> {
