@@ -61,6 +61,7 @@ export interface PluginHostContext {
   resolveSongs: (ids: number[]) => Promise<Song[]>
   /** 报给插件的宿主版本 */
   version?: string
+  loadVersion?(): Promise<string | null>
 }
 
 /**
@@ -164,7 +165,7 @@ export async function handlePluginHostCall(
         return {
           ok: true,
           data: {
-            version: ctx.version ?? '1.0.0',
+            version: ctx.version ?? (await ctx.loadVersion?.()) ?? '1.0.0',
             platform: 'electron',
             capabilities: ['player']
           }

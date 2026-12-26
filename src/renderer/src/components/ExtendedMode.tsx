@@ -3,6 +3,7 @@ import { NETEASE_PLUGIN } from '@/api/netease'
 import { isLynxPlugin, PLUGIN_PARTITION, pluginPageUrl, type JSPlugin } from '@shared/plugin'
 import type { Song } from '@shared/types'
 import { getSong } from '@/api/endpoints'
+import { clientVersion, loadClientVersion } from '@/lib/app-version'
 import {
   authTokenScript,
   handlePluginHostCall,
@@ -22,6 +23,7 @@ import { useAuth } from '@/state/useAuth'
 import { ExtensionsToolbar } from './ExtensionsToolbar'
 import { TitlebarHomeButton } from './TitlebarHomeButton'
 import { WindowControls } from './ui/WindowControls'
+import { ServerCompatBanner } from './ServerCompatBanner'
 
 /** 宿主桥：guest → 宿主只走 console 通道（preload 被主进程移除，见 windows.ts） */
 const HOST_CALL_MARKER = '__SONGLOFT_PLUGIN_HOST_CALL__'
@@ -100,6 +102,11 @@ const pluginHostContext: PluginHostContext = {
     if (!client) return []
     const rows = await Promise.all(ids.map((id) => getSong(client, id).catch(() => null)))
     return rows.filter((row): row is Song => row !== null)
+  },
+  // getter：context 是模块级常量，启动时 app.info() 还没回来，调用时要读到最新缓存值
+  loadVersion: loadClientVersion,
+  get version() {
+    return clientVersion() ?? undefined
   }
 }
 
@@ -408,6 +415,7 @@ export function ExtendedMode({
         ) : null}
         <WindowControls />
       </div>
+      <ServerCompatBanner />
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 bg-surface-2">
           {selectedPlugin?.status === 'active' ? (

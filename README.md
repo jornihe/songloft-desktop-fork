@@ -2,7 +2,7 @@
 
 把服务器曲库、在线音源和这台电脑的音乐放在一个桌面播放器里。打开首页就能看到日推和常听歌单，搜到的歌可以直接加入当前歌单，也可以加入独立的远程队列，再选择音箱或电视。
 
-[Windows x64 下载](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.25/Songloft-Desktop-2.0.25-windows-x64.exe) · [Apple 芯片 Mac 下载](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.25/Songloft-Desktop-2.0.25-macos-arm64.dmg) · [v2.0.25 发布说明](https://github.com/jornihe/songloft-desktop-fork/releases/tag/v2.0.25)
+[Windows x64 下载](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.26/Songloft-Desktop-2.0.26-windows-x64.exe) · [Apple 芯片 Mac 下载](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.26/Songloft-Desktop-2.0.26-macos-arm64.dmg) · [v2.0.26 发布说明](https://github.com/jornihe/songloft-desktop-fork/releases/tag/v2.0.26)
 
 想在桌面端听网易云的每日推荐或私人漫游，可以先安装网易云音乐插件。 [插件介绍与安装](#网易云音乐插件)
 
@@ -87,13 +87,15 @@ codex mcp add songloft -- node "$env:LOCALAPPDATA\Programs\Songloft Desktop\reso
 
 ## 下载与连接
 
+登录、恢复会话或切换服务器时会重新读取服务端版本。低于 v2.13.2 时会提示升级，高于 v2.13.15 时会提示兼容性尚未验证。两种提示都不影响登录。网易云音乐插件仍需服务端 v2.13.13 或以上版本。
+
 | 下载 | 打开方式 |
 | --- | --- |
-| [Windows x64 安装版](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.25/Songloft-Desktop-2.0.25-windows-x64.exe) | 运行 `.exe` 安装 |
-| [Windows x64 免安装版](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.25/Songloft-Desktop-2.0.25-windows-x64.zip) | 解压 `.zip` 后运行 |
-| [Apple 芯片 Mac（arm64）](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.25/Songloft-Desktop-2.0.25-macos-arm64.dmg) | 打开 `.dmg`，把应用拖进「应用程序」 |
+| [Windows x64 安装版](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.26/Songloft-Desktop-2.0.26-windows-x64.exe) | 运行 `.exe` 安装 |
+| [Windows x64 免安装版](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.26/Songloft-Desktop-2.0.26-windows-x64.zip) | 解压 `.zip` 后运行 |
+| [Apple 芯片 Mac（arm64）](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.26/Songloft-Desktop-2.0.26-macos-arm64.dmg) | 打开 `.dmg`，把应用拖进「应用程序」 |
 
-Windows 安装器未签名。Mac 安装包采用临时签名，未经过 Apple 公证。 [SHA-256 校验文件](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.25/SHA256SUMS.txt)
+Windows 安装器未签名。Mac 安装包采用临时签名，未经过 Apple 公证。 [SHA-256 校验文件](https://github.com/jornihe/songloft-desktop-fork/releases/download/v2.0.26/SHA256SUMS.txt)
 
 本机文件可以直接播放。要使用服务器曲库、歌单和在线音源，在侧栏点「连接服务器」，填入自己的 [SongLoft 后端](https://github.com/songloft-org/songloft)地址和账号。在线日推、在线搜索和漫游需要启用支持相应能力的扩展。
 

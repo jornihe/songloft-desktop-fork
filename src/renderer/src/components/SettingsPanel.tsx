@@ -56,6 +56,7 @@ import { ExtensionsPane } from './ExtensionsPane'
 import { DEFAULT_SETTINGS, type Settings } from '@/lib/settings'
 import type { SettingsResetResult } from '@/state/useSettingsPane'
 import { UI_SCALE, type AppInfo, type LocalCacheStats } from '@shared/ipc'
+import { serverCompatibility } from '@shared/compat'
 import {
   CLIENT_CACHE_LIMIT_MAX,
   CLIENT_CACHE_LIMIT_MIN,
@@ -1317,6 +1318,7 @@ export function SettingsPane({
   const baseUrl = useAuth((s) => s.baseUrl)
   const openLogin = useAuth((s) => s.openLogin)
   const backendVersion = useAuth((s) => s.backendVersion)
+  const serverCompat = serverCompatibility(backendVersion)
   const loggedIn = authStatus === 'authenticated'
   /*
    * 免登录是纯本地播放器：导航、滚动联动与面包屑都只认这一份裁剪后的 NAV。
@@ -3586,7 +3588,22 @@ export function SettingsPane({
                 </div>
                 {/* 免登录时整行不摆（不是灰掉）：没有服务端可升级，而它下面每一次请求都要会话 */}
                 {loggedIn ? (
-                  <Row title="服务器版本" sub="检查 NAS 服务器的更新，来源由服务器配置决定">
+                  <Row
+                    title="服务器版本"
+                    sub={
+                      <>
+                        检查 NAS 服务器的更新，来源由服务器配置决定
+                        {serverCompat.message ? (
+                          <span
+                            className={`compat-note${serverCompat.level === 'untested' ? ' info' : ''}`}
+                            data-compat={serverCompat.level}
+                          >
+                            {serverCompat.message}
+                          </span>
+                        ) : null}
+                      </>
+                    }
+                  >
                     <div className="sr-ctl">
                       <span className="sr-val">
                         {backendVersion ? formatVersion(backendVersion) : '—'}

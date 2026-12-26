@@ -37,6 +37,7 @@ import { useFrequentPlaylists } from './lib/use-frequent-playlists'
 import { useTodayPlayback } from './lib/use-today-playback'
 import { useMusicSources } from './lib/use-music-sources'
 import { useRoamPlayback } from './lib/use-roam-playback'
+import { ServerCompatBanner } from './components/ServerCompatBanner'
 import { SettingsPane } from './components/SettingsPanel'
 import { Sidebar } from './components/Sidebar'
 import { PlaylistMetaModal } from './components/ui/PlaylistMetaModal'
@@ -922,6 +923,7 @@ export function App() {
                   onOpenExtension={openExtension}
                   onSearch={openSearch}
                 />
+                <ServerCompatBanner />
                 {/* 设置页是普通内容页：侧边栏常驻，齿轮只是把内容区切到设置面板 */}
                 <div className="normal-body flex min-h-0 flex-1">
                   <Sidebar

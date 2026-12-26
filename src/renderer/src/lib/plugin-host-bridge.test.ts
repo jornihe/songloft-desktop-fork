@@ -98,6 +98,14 @@ describe('authTokenScript', () => {
 })
 
 describe('handlePluginHostCall', () => {
+  it('host.getInfo 在启动预热结束前等待真实版本', async () => {
+    const reply = await handlePluginHostCall(
+      { ns: 'host', method: 'getInfo' },
+      { ...fakeContext(fakePlayer()), version: undefined, loadVersion: async () => '2.0.26' }
+    )
+    expect(reply).toMatchObject({ data: { version: '2.0.26' } })
+  })
+
   it('host.getInfo 报平台与版本', async () => {
     const reply = await handlePluginHostCall(
       { ns: 'host', method: 'getInfo' },
