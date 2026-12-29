@@ -67,11 +67,26 @@ export interface Song {
   /** 歌单成员接口返回的加入时间。 */
   playlist_added_at?: string | null
   updated_at: string
+  /**
+   * 「不缓存」的固定 HTTP(S) 直链网络歌曲（后端 v2.13.16 起）。
+   *
+   * 这种歌每次播放都回源，时长 / 格式 / 码率在曲库里是 0，服务端不再替它缓存媒体；
+   * 播放地址因此带一个**媒体版本号**（`/songs/{id}/play/v{revision}`），缓存策略或媒体
+   * 来源变化时后端会递增它。`bypass_cache` 只对支持该能力的歌曲出现（指针语义，
+   * 不支持的歌没有这个字段），所以两样都是可选的。
+   */
+  bypass_cache?: boolean
+  media_revision?: number
 }
 
+/**
+ * 曲库首屏主动获取总数，后续游标页可以省略 total，由 has_more 和 next_cursor 决定是否续页。
+ */
 export interface SongListResponse {
   songs: Song[]
-  total: number
+  total?: number
+  has_more?: boolean
+  next_cursor?: string
 }
 
 export interface SongFacet {
@@ -303,6 +318,14 @@ export interface SongQuery {
   order?: 'asc' | 'desc'
   limit?: number
   offset?: number
+  /**
+   * 游标分页定位：`added_at(UTC RFC3339Nano),id`（后端 v2.13.16 起）。
+   * 空串表示**游标模式的第一页**，后续页直接透传响应的 `next_cursor`；
+   * 游标模式仅支持 `sort=added_at`（asc / desc），且与 `offset` 互斥。
+   */
+  after?: string
+  /** 是否统计精确总数：游标模式默认 false，第一页传 true 可一次性拿到 total */
+  include_total?: boolean
 }
 
 /* ─────────────────────────── 目录浏览 ─────────────────────────── */

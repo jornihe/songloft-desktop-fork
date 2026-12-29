@@ -9,7 +9,13 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ApiClient } from './client'
-import { getAllPlaylistSongs, songQuery } from './endpoints'
+import {
+  getAllPlaylistSongs,
+  getArtistSongs,
+  getSongsBatch,
+  songQuery,
+  songsTotal
+} from './endpoints'
 
 describe('songQuery', () => {
   it('type 数组 → 逗号组合透传', () => {
@@ -50,6 +56,18 @@ describe('songQuery', () => {
 
   it("'none' 的 exclude_playlist_labels 有语义，不能被 truthy 判断吞掉", () => {
     expect(songQuery({ exclude_playlist_labels: 'none' }).exclude_playlist_labels).toBe('none')
+  })
+
+  it('游标分页：空 after（第一页）与 include_total 都不能被 truthy 判断吞掉', () => {
+    expect(songQuery({ after: '', include_total: true })).toMatchObject({
+      after: '',
+      include_total: 'true'
+    })
+    expect(songQuery({ after: '2026-12-01T10:00:00Z,17' }).after).toBe('2026-12-01T10:00:00Z,17')
+    expect(songQuery({ include_total: false }).include_total).toBe('false')
+    expect(songQuery({}).after).toBeUndefined()
+    expect(songQuery({ after: '', offset: 0 })).not.toHaveProperty('offset')
+    expect(songQuery({}).include_total).toBeUndefined()
   })
 })
 
@@ -131,4 +149,49 @@ describe('getAllPlaylistSongs', () => {
     })
     expect(count).toBe(1)
   })
+})
+
+describe('歌曲批量读取', () => {
+  it('去重并保留有效 ID，忽略已删除歌曲和未请求的结果', async () => {
+    const client = {
+      request: async (path: string, options: unknown) => {
+        expect(path).toBe('/songs/batch')
+        expect(options).toEqual({ method: 'POST', body: { ids: [9, 2, 5], view: 'full' } })
+        return { songs: { 2: { id: 2 }, 9: { id: 9 }, 12: { id: 12 } } }
+      }
+    } as unknown as ApiClient
+    const found = await getSongsBatch(client, [9, 0, 2, 5, 2, -1], { view: 'full' })
+    expect([...found.keys()]).toEqual([9, 2])
+  })
+
+  it('拒绝截断和无效响应，便于调用方回退逐首读取', async () => {
+    const client = { request: async () => ({}) } as unknown as ApiClient
+    await expect(getSongsBatch(client, [1])).rejects.toThrow()
+    await expect(
+      getSongsBatch(
+        client,
+        Array.from({ length: 201 }, (_, i) => i + 1)
+      )
+    ).rejects.toThrow()
+    await expect(getSongsBatch(client, [])).resolves.toEqual(new Map())
+  })
+})
+
+it('总数缺省时仅估计下界，有精确计数时沿用服务端值', () => {
+  expect(songsTotal({ songs: [], has_more: true })).toBe(1)
+  expect(songsTotal({ songs: [], total: 43 })).toBe(43)
+})
+
+it('艺术家合并按 offset 续页，能处理缺省总数', async () => {
+  const client = {
+    request: async (_: string, { query }: { query: Record<string, unknown> }) => {
+      expect(query.after).toBeUndefined()
+      return query.offset === 0
+        ? { songs: [{ id: 1 }], has_more: true }
+        : { songs: [{ id: 2 }], has_more: false }
+    }
+  } as unknown as ApiClient
+  expect((await getArtistSongs(client, { after: 'old' }, 'Example')).map((s) => s.id)).toEqual([
+    1, 2
+  ])
 })

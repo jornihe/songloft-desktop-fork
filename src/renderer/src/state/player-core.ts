@@ -83,6 +83,7 @@ import {
 } from './playback-policy'
 import { orderForMode } from './play-order'
 import { mergeRestoredQueue, restoreQueueRequests } from '@/lib/queue-restore'
+import { queueSongSource } from '@/lib/song-batch'
 import { appendToQueue, insertNextToQueue, removeQueueIndexes } from './queue-ops'
 import { recordPlaylistListen } from './playlist-listens'
 import { resourceContext, useAuth } from './useAuth'
@@ -1787,7 +1788,7 @@ export const playerCore = create<PlayerState>((set, get) => {
       const { settings } = useSettings.getState()
       const wanted = settings.lastQueue
       if (wanted.length === 0) return
-      const client = useAuth.getState().client
+      const { client } = useAuth.getState()
       // 队列里存的都是曲库 id，没有会话就取不回来（免登录时开机照常不恢复，不是错误）
       if (!client) return
       const currentIndex = settings.lastQueueIndex
@@ -1802,8 +1803,7 @@ export const playerCore = create<PlayerState>((set, get) => {
         await restoreQueueRequests<Song>({
           wanted,
           currentIndex,
-          fetchSong: (id) => client.request<Song>(`/songs/${id}`),
-          isActive,
+          ...queueSongSource(client, () => useAuth.getState().backendVersion, isActive),
           onBatch: (fetched) => {
             if (fetched.size === 0) return
             if (!restore.positions.length) {
@@ -1906,7 +1906,15 @@ function buildOnlineQueuePatch(): Pick<
       lastQueueContext: context
     }
   }
-  const persisted = queue.filter((song) => song.id > 0).slice(0, SESSION_QUEUE_LIMIT)
+  // 同一首歌补齐元数据后可能共用对象，按引用查找会误选第一次出现的位置。
+  const persisted: number[] = []
+  let lastQueueIndex = -1
+  const currentIndex = order[cursor]
+  for (let i = 0; i < queue.length && persisted.length < SESSION_QUEUE_LIMIT; i++) {
+    if (queue[i].id <= 0) continue
+    if (i === currentIndex) lastQueueIndex = persisted.length
+    persisted.push(queue[i].id)
+  }
   /*
    * ★ 队列非空、却一首曲库的歌都没有 = 整队都是本机文件（负 id 只有这一种来源）。
    *   这一趟不该动落盘那一份：用户在已登录的窗口里双击一个音频文件，把「上次队列」
@@ -1914,12 +1922,7 @@ function buildOnlineQueuePatch(): Pick<
    *   （队列真的空掉是另一回事：那是用户自己清空队列，照记不误。）
    */
   if (persisted.length === 0 && queue.length > 0) return null
-  const current = cursor >= 0 && cursor < order.length ? queue[order[cursor]] : undefined
-  return {
-    lastQueue: persisted.map((song) => song.id),
-    lastQueueIndex: current && current.id > 0 ? persisted.indexOf(current) : -1,
-    lastQueueContext: context
-  }
+  return { lastQueue: persisted, lastQueueIndex, lastQueueContext: context }
 }
 
 /**

@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { mergePage, PageSequence, prefetchReached, prefetchRootMargin } from './list-prefetch'
+import {
+  mergePage,
+  type PageContinuation,
+  PageSequence,
+  prefetchReached,
+  prefetchRootMargin
+} from './list-prefetch'
 import { currentZoom } from './use-free-drag'
 
 /**
@@ -289,13 +295,13 @@ const FOOT_BTN =
   'if-btn [&.if-btn:hover]:text-accent bg-surface-2 border-0 cursor-pointer duration-150 flex-none font-medium hover:bg-accent-soft px-2 py-[2px] rounded-ctl text-micro text-ink-2 transition-all'
 
 /**
- * 远端分页：数据在服务端，「加载下一页」= 真请求（offset 递增），接 API 的列表用这个。
+ * 远端分页：同时提供已加载数量和上一页的游标，不支持游标的接口继续用 offset。
  *
  * 与内存版（useInfinite）共用 InfiniteState 形状与哨兵/页脚，另给一个 `refresh`：
  * 保持已加载数量整表重取（扫描/元数据刷新结束、手动刷新按钮走它，页面不闪空）。
  *
  * ★ 竞态：每个请求带序号，回来时序号对不上就整包丢弃（resetKey 切换、refresh 都会作废
- *   在途请求）。itemsRef/totalRef 是**同步**镜像 —— 追加一页后链式补载读的是它，
+ *   在途请求）。itemsRef/continuation 是**同步**镜像 —— 追加一页后链式补载读的是它，
  *   等异步 setState 落地再读就晚一拍，offset 会算重。
  * ★ resetKey 必须唯一标识这次查询（数据源/子标签/排序/排序方向/会话…）：它一变就清空
  *   重拉第一页。fetch 闭包每次渲染都是新的，只更新引用、**不**触发重取。
@@ -308,7 +314,11 @@ export function useInfiniteRemote<T>(opts: {
   /** 去重键（loadAll 续拉时判「这页是不是全是旧的」）；不传则按引用判等 */
   keyOf?: (item: T) => string | number
   /** 拉一页。offset 从 0 起；抛错交给页脚的重试按钮 */
-  fetch: (offset: number, limit: number) => Promise<{ items: T[]; total: number }>
+  fetch: (
+    offset: number,
+    limit: number,
+    previous: PageContinuation
+  ) => Promise<PageContinuation & { items: T[] }>
 }): Infinite<T> & { refresh: () => void; loadAll: LoadAll<T> } {
   const pageSize = opts.pageSize ?? 30
   const resetKey = opts.resetKey ?? ''
@@ -327,13 +337,13 @@ export function useInfiniteRemote<T>(opts: {
   const pages = useRef(new PageSequence())
   // 同步镜像：回调 / 链式补载里读的必须是最新值（见上方竞态说明）
   const itemsRef = useRef<T[]>([])
-  const totalRef = useRef(0)
+  const continuation = useRef<PageContinuation>({ total: 0 })
   const loadingRef = useRef(false)
   const sentEl = useRef<HTMLElement | null>(null)
   const ioRef = useRef<IntersectionObserver | null>(null)
   // 滚动条拖拽冻结（见 useScrollbarDragFreeze）：拖拽期间请求结果先记账不落位，松手再合并
   const scrollbarDrag = useRef(false)
-  const dragPendingPage = useRef<{ items: T[]; total: number; token: number } | null>(null)
+  const dragPendingPage = useRef<(PageContinuation & { items: T[]; token: number }) | null>(null)
   const dragPendingMore = useRef(false)
   // loadAll 排队等闸的唤醒表：闸一释放（或身份作废）就兑现，卸载时也不能留下挂起的等待者
   const idleWaiters = useRef<Set<() => void>>(new Set())
@@ -357,8 +367,17 @@ export function useInfiniteRemote<T>(opts: {
   /** 作废当前代次并唤醒等闸者：refresh / resetKey / 卸载都让在途 loadAll 立即返回 cancelled */
   const invalidate = useCallback(() => {
     pages.current.invalidate()
+    dragPendingPage.current = null
     wakeIdleWaiters()
   }, [wakeIdleWaiters])
+
+  // 让游标和内容一次落位，过期或拖动中暂存的响应不能提前推进续页位置。
+  const commitPage = useCallback((page: PageContinuation & { items: T[] }) => {
+    itemsRef.current = page.items
+    continuation.current = { total: page.total, nextCursor: page.nextCursor }
+    setItems(page.items)
+    setTotal(page.total)
+  }, [])
 
   /** 闸被占时排队等它落位，而不是把「此刻有人在加载」误判成列表身份变更 */
   const waitForIdle = useCallback(
@@ -401,7 +420,7 @@ export function useInfiniteRemote<T>(opts: {
       setLoading(true)
       setError(false)
       fetchRef
-        .current(claim.offset, claim.limit)
+        .current(claim.offset, claim.limit, continuation.current)
         .then((page) => {
           if (!pages.current.isCurrent(claim.token)) return
           if (page.items.length === 0 && claim.offset < page.total) {
@@ -415,10 +434,7 @@ export function useInfiniteRemote<T>(opts: {
             dragPendingPage.current = { ...next, token: claim.token }
             return
           }
-          itemsRef.current = next.items
-          totalRef.current = next.total
-          setItems(next.items)
-          setTotal(next.total)
+          commitPage(next)
         })
         .catch(() => {
           if (!pages.current.isCurrent(claim.token)) return
@@ -432,7 +448,7 @@ export function useInfiniteRemote<T>(opts: {
           releaseGate()
         })
     },
-    [pageSize, invalidate, releaseGate]
+    [pageSize, invalidate, releaseGate, commitPage]
   )
 
   const loadMore = useCallback(() => run(false), [run])
@@ -455,6 +471,7 @@ export function useInfiniteRemote<T>(opts: {
   const loadAll = useCallback<LoadAll<T>>(
     async (onPage) => {
       const seqAtStart = pages.current.token
+      const initialLength = itemsRef.current.length
       while (loadingRef.current) {
         if (pages.current.token !== seqAtStart) return 'cancelled'
         await waitForIdle()
@@ -463,8 +480,15 @@ export function useInfiniteRemote<T>(opts: {
       loadingRef.current = true
       setLoading(true)
       try {
-        while (pages.current.token === seqAtStart && itemsRef.current.length < totalRef.current) {
-          const page = await fetchRef.current(itemsRef.current.length, pageSize).catch(() => null)
+        // 排队期间滚动加载或首屏刚落位，这一页还没有进播放队列。
+        if (itemsRef.current.length > initialLength) onPage?.(itemsRef.current.slice(initialLength))
+        while (
+          pages.current.token === seqAtStart &&
+          itemsRef.current.length < continuation.current.total
+        ) {
+          const page = await fetchRef
+            .current(itemsRef.current.length, pageSize, continuation.current)
+            .catch(() => null)
           if (pages.current.token !== seqAtStart) return 'cancelled'
           if (!page) return 'failed'
           const keyOf = keyOfRef.current
@@ -476,20 +500,18 @@ export function useInfiniteRemote<T>(opts: {
           }
           const fresh = page.items.filter((it) => (keyOf ? !keys.has(keyOf(it)) : !refs.has(it)))
           if (fresh.length === 0) return 'failed'
-          itemsRef.current = [...itemsRef.current, ...fresh]
-          totalRef.current = page.total
-          setItems(itemsRef.current)
-          setTotal(page.total)
+          commitPage(mergePage(itemsRef.current, { ...page, items: fresh }, false))
           onPage?.(fresh)
         }
-        return pages.current.token === seqAtStart && itemsRef.current.length >= totalRef.current
+        return pages.current.token === seqAtStart &&
+          itemsRef.current.length >= continuation.current.total
           ? 'complete'
           : 'cancelled'
       } finally {
         if (pages.current.token === seqAtStart) releaseGate()
       }
     },
-    [pageSize, waitForIdle, releaseGate]
+    [pageSize, waitForIdle, releaseGate, commitPage]
   )
 
   // 新一页渲染后再量位置。此时 loadAll 的等待者已可接手，预取不会抢先推进代次。
@@ -503,10 +525,7 @@ export function useInfiniteRemote<T>(opts: {
     dragPendingPage.current = null
     if (page && pages.current.isCurrent(page.token)) {
       dragPendingMore.current = false
-      itemsRef.current = page.items
-      totalRef.current = page.total
-      setItems(itemsRef.current)
-      setTotal(page.total)
+      commitPage(page)
       pages.current.settle(page.token) // 冻结期间闸一直占着：落位这一下才真正放开
       releaseGate()
     } else if (dragPendingMore.current) {
@@ -525,8 +544,11 @@ export function useInfiniteRemote<T>(opts: {
     }
     invalidate() // 在途请求与等闸者全部作废
     releaseGate(false)
+    // 旧列表卸载时 pointerup 监听也会撤掉，不能让旧拖动状态挂起新的首屏。
+    scrollbarDrag.current = false
+    dragPendingMore.current = false
     itemsRef.current = []
-    totalRef.current = 0
+    continuation.current = { total: 0 }
     setItems([])
     setTotal(0)
     setError(false)

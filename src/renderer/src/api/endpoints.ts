@@ -118,7 +118,10 @@ export function songQuery(query: SongQuery): Record<string, string | number | un
   if (query.sort) out.sort = query.sort
   if (query.order) out.order = query.order
   if (query.limit != null) out.limit = query.limit
-  if (query.offset != null) out.offset = query.offset
+  if (query.offset != null && query.after === undefined) out.offset = query.offset
+  // 空串有语义（游标模式第一页），不能被 truthy 判断吞掉
+  if (query.after !== undefined) out.after = query.after
+  if (query.include_total !== undefined) out.include_total = query.include_total ? 'true' : 'false'
   return out
 }
 
@@ -172,14 +175,15 @@ export async function getArtistSongs(
     names.map(async (name) => {
       const items: Song[] = []
       for (;;) {
-        const { songs, total } = await getSongs(client, {
+        const { songs, total, has_more } = await getSongs(client, {
           ...query,
+          after: undefined,
           artist: name,
           offset: items.length,
           limit: 200
         })
         items.push(...songs)
-        if (!songs.length || items.length >= total) return items
+        if (!songs.length || (total == null ? !has_more : items.length >= total)) return items
       }
     })
   )
@@ -196,6 +200,18 @@ export async function getArtistSongs(
         : String(left).localeCompare(String(right), 'zh')
     return cmp * direction || a.id - b.id
   })
+}
+
+/**
+ * 从 `/songs` 的响应里取总数。
+ *
+ * v2.13.16 起后端在游标分页 / `include_total=false` 时**不返回** `total`（省略字段），
+ * 改给 `has_more`。桌面端在游标首屏显式传 `include_total=true`、计数查询走偏移分页，
+ * 正常都能拿到精确总数；万一没有，就用「已给的数量 + 是否还有下一页」估一个下界。
+ */
+export function songsTotal(res: SongListResponse): number {
+  if (typeof res.total === 'number') return res.total
+  return res.songs.length + (res.has_more ? 1 : 0)
 }
 
 /**
@@ -226,6 +242,46 @@ export function getSong(
   options: { timeoutMs?: number } = {}
 ): Promise<Song> {
   return client.request<Song>(`/songs/${id}`, { timeoutMs: options.timeoutMs })
+}
+
+/** 一批最多多少个 ID —— 与后端 `song_batch.go` 的 `maxSongBatchIDs` 同值 */
+export const SONG_BATCH_LIMIT = 200
+
+/**
+ * 按 ID 批量取歌（`POST /songs/batch`，后端 v2.13.16 起）。
+ *
+ * 一次最多 200 个 ID；后端按 `view` 给字段：`playback`（缺省）只给「队列显示 + 播放」要用的
+ * 那几个，`full` 与单曲详情相同。返回的 `songs` 以 ID 的十进制字符串为键，缺失的 ID 不出现
+ * （已删除的歌就是这样）—— 调用方按原 ID 顺序自取即可恢复顺序。
+ *
+ * 队列恢复和插件点歌用 full 保留音质和来源字段。
+ */
+export function getSongsBatch(
+  client: ApiClient,
+  ids: number[],
+  options: { view?: 'playback' | 'full' } = {}
+): Promise<Map<number, Song>> {
+  const wanted = [...new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0))]
+  if (wanted.length > SONG_BATCH_LIMIT)
+    return Promise.reject(new RangeError('歌曲批量请求超过 200 首'))
+  if (wanted.length === 0) return Promise.resolve(new Map())
+  return client
+    .request<{ songs: Record<string, Song> }>('/songs/batch', {
+      method: 'POST',
+      body: { ids: wanted, ...(options.view ? { view: options.view } : {}) }
+    })
+    .then((res) => {
+      const out = new Map<number, Song>()
+      if (!res?.songs || typeof res.songs !== 'object' || Array.isArray(res.songs)) {
+        throw new Error('无效的歌曲批量响应')
+      }
+      for (const id of wanted) {
+        const song = res.songs[id]
+        if (song && song.id !== id) throw new Error('批量返回的歌曲 ID 不匹配')
+        if (song) out.set(id, song)
+      }
+      return out
+    })
 }
 
 export function getFolders(
@@ -599,7 +655,7 @@ export async function getAllPlaylistSongs(
     })
     const items = page.songs ?? []
     songs.push(...items)
-    if (songs.length >= (page.total ?? 0)) return songs
+    if (page.total == null ? !page.has_more : songs.length >= page.total) return songs
     // 仍有未取回的歌曲时，不能把半份列表当成完整的播放队列。
     if (!items.length) throw new Error('歌单曲目没有加载完整，请重试')
   }

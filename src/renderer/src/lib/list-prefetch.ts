@@ -6,8 +6,8 @@
  *   大于「一页的高度」再加上「一次请求的时间 × 滚动速度」，才谈得上到底前就位。
  * ★ 为什么单独成模块：这个数字以前在 `infinite.tsx` 里出现四次（两个 hook 的 IO 与链式
  *   补载各一份），改一处漏三处；几何判断（外滚页面 vs 内滚容器）也各写一遍，容易漂。
- * ★ 取页计划与「过期响应」判定也在这里：offset 由已加载数量算出、代次由调用方递增 ——
- *   同一时刻只允许一个 offset 在途的闸仍在 hook 里，这里只保证算出来的 offset 不重复。
+ * ★ 取页计划与「过期响应」判定也在这里：offset 由已加载数量算出，游标和总数绑定在同一页，
+ *   只有当前代次落位后，下一次请求才能使用这份续页信息。
  */
 
 /** 预取距离（px）：按布局像素计算，避免界面缩放后连续两页都落在 IO 区内却无法继续加载 */
@@ -51,13 +51,19 @@ export function isStaleToken(token: number, current: number): boolean {
   return token !== current
 }
 
+export interface PageContinuation {
+  total: number
+  /** 未返回游标时下一页沿用偏移分页，避免无游标时反复取首屏。 */
+  nextCursor?: string
+}
+
 /** 合并一页：追加或整表替换；refresh 以服务端返回为准（数据可能变少） */
 export function mergePage<T>(
   prev: readonly T[],
-  page: { items: T[]; total: number },
+  page: PageContinuation & { items: T[] },
   replace: boolean
-): { items: T[]; total: number } {
-  return { items: replace ? page.items : [...prev, ...page.items], total: page.total }
+): PageContinuation & { items: T[] } {
+  return { ...page, items: replace ? page.items : [...prev, ...page.items] }
 }
 
 /**

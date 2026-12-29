@@ -136,7 +136,7 @@ function FavoritesContent({
         const items = page.songs ?? EMPTY
         songs.push(...items.filter((song) => song && song.type !== 'radio'))
         offset += items.length
-        if (offset >= page.total || !items.length) break
+        if (!items.length || (page.total == null ? !page.has_more : offset >= page.total)) break
       }
       setCatalog({ client, songs })
       markFresh('liked:songs')

@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { NETEASE_PLUGIN } from '@/api/netease'
 import { isLynxPlugin, PLUGIN_PARTITION, pluginPageUrl, type JSPlugin } from '@shared/plugin'
-import type { Song } from '@shared/types'
-import { getSong } from '@/api/endpoints'
+import { createSongReader, queueSongSource } from '@/lib/song-batch'
 import { clientVersion, loadClientVersion } from '@/lib/app-version'
 import {
   authTokenScript,
@@ -98,10 +97,16 @@ type WebviewEl = HTMLElement & {
 const pluginHostContext: PluginHostContext = {
   getPlayer: () => usePlayer.getState(),
   resolveSongs: async (ids) => {
-    const client = useAuth.getState().client
+    const { client } = useAuth.getState()
     if (!client) return []
-    const rows = await Promise.all(ids.map((id) => getSong(client, id).catch(() => null)))
-    return rows.filter((row): row is Song => row !== null)
+    const read = createSongReader(
+      queueSongSource(
+        client,
+        () => useAuth.getState().backendVersion,
+        () => useAuth.getState().client === client
+      )
+    )
+    return (await read(ids)).filter((row) => row !== null)
   },
   // getter：context 是模块级常量，启动时 app.info() 还没回来，调用时要读到最新缓存值
   loadVersion: loadClientVersion,

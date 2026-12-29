@@ -18,7 +18,15 @@ import {
 import { PLC, PLART, RMI, RMH, SEGMENT } from '@/lib/wbui'
 import { gradOf } from '@/lib/grad-of'
 import { artistIdentityKey, artistSearchNames, artistScriptNames } from '@/lib/artist-names'
-import { addRadios, deleteSong, getArtistSongs, getFacets, getSongs } from '@/api/endpoints'
+import {
+  addRadios,
+  deleteSong,
+  getArtistSongs,
+  getFacets,
+  getSongs,
+  songsTotal
+} from '@/api/endpoints'
+import { getLibraryPage } from '@/lib/song-page'
 import { useAuth } from '@/state/useAuth'
 import { useLibrary } from '@/state/useLibrary'
 import { isDeletablePlaylist, usePlaylists } from '@/state/usePlaylists'
@@ -544,7 +552,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
   } = useInfiniteRemote<ServerSong>({
     keyOf: (s) => s.id,
     resetKey: `server:${serverQueryKey}:${src}:${isFacetIndex}:${auth.status}:${auth.baseUrl ?? ''}`,
-    fetch: async (offset, limit) => {
+    fetch: async (offset, limit, previous) => {
       if (!client || src !== 'server' || isFacetIndex) return { items: [], total: 0 }
       const artistCredit = serverQuery.artist
       if (
@@ -565,9 +573,16 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
         markFresh('library:server')
         return { items: songs.slice(offset, offset + limit), total: songs.length }
       }
-      const res = await getSongs(client, { ...serverQuery, limit, offset })
+      const page = await getLibraryPage(
+        client,
+        auth.backendVersion,
+        serverQuery,
+        offset,
+        limit,
+        previous
+      )
       markFresh('library:server')
-      return { items: res.songs, total: res.total }
+      return page
     }
   })
 
@@ -614,7 +629,7 @@ export function LibraryPane({ route, active = true }: { route: LibraryRoute; act
       getSongs(client, { type: 'remote', keyword, limit: 1, exclude_playlist_labels: exclude })
     ])
       .then(([all, loc, net]) => {
-        if (alive) setCounts([all.total, loc.total, net.total])
+        if (alive) setCounts([songsTotal(all), songsTotal(loc), songsTotal(net)])
       })
       .catch(() => {
         if (alive) setCounts(null)

@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { Song, SongQuery } from '@shared/types'
 
-import { getArtistCatalogNames, getSong, getSongs } from '@/api/endpoints'
+import { getArtistCatalogNames, getSong, getSongs, songsTotal } from '@/api/endpoints'
 import { useAuth } from '@/state/useAuth'
 import { useLocalFiles } from '@/state/useLocalFiles'
 import { useSongRows } from '@/lib/use-song-rows'
@@ -123,9 +123,10 @@ export function useEntitySongs(input: {
       .then((results) => {
         const songsById = new Map<number, Song>()
         let remaining = 0
-        for (const { songs, total } of results) {
+        for (const result of results) {
+          const { songs } = result
           for (const song of songs) songsById.set(song.id, song)
-          remaining += Math.max(0, total - songs.length)
+          remaining += Math.max(0, songsTotal(result) - songs.length)
         }
         return { songs: [...songsById.values()].slice(0, limit), total: songsById.size + remaining }
       })

@@ -207,13 +207,17 @@ export function HomePane({
       })
       .catch(() => {})
     void getSongs(client, recentAddedQuery())
-      .then(async ({ songs, total }) => {
+      .then(async ({ songs, total, has_more }) => {
         if (request !== catalogRequest.current) return
         const first = songs ?? []
         const albums = pickRecentAlbums(first)
         setAlbums(albums)
         markFresh('home:catalog')
-        const followUp = moreRecentAlbumsQuery(albums.length, first.length, total)
+        const followUp = moreRecentAlbumsQuery(
+          albums.length,
+          first.length,
+          total ?? (has_more ? Infinity : first.length)
+        )
         if (!followUp) return
         const more = await getSongs(client, followUp)
         if (request === catalogRequest.current && more.songs?.length)

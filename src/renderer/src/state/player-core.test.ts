@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StoreApi, UseBoundStore } from 'zustand'
 
+import type * as Endpoints from '@/api/endpoints'
 import { getLyric, reportPlayed } from '@/api/endpoints'
 import { ApiError } from '@/api/client'
 import type { Song } from '@shared/types'
@@ -29,7 +30,7 @@ const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef, queueSong
       missing: new Set<number>()
     }
     /** 会话状态可切换（本机文件队列那一份只在免登录时写） */
-    const authStub = { status: 'authenticated' }
+    const authStub = { status: 'authenticated', backendVersion: 'v2.13.17' }
     return {
       trayUpdate: vi.fn(async (_snapshot: unknown): Promise<void> => undefined),
       patchSpy: vi.fn(async (_patch: unknown): Promise<unknown> => undefined),
@@ -55,7 +56,17 @@ const { fakeClient, settingsStub, trayUpdate, patchSpy, localLyricRef, queueSong
         uiSettings: { rememberProgress: true, autoNext: true }
       },
       fakeClient: {
-        request: async (path: string) => {
+        request: async (path: string, options?: { body?: { ids?: number[] } }) => {
+          if (path === '/songs/batch') {
+            const songs: Record<string, unknown> = {}
+            for (const id of options?.body?.ids ?? []) {
+              if (!queueSongs.missing.has(id) && queueSongs.map.has(id)) {
+                // 延迟的单曲也会阻塞整批，才能验证返回时不会覆盖用户新选的歌。
+                songs[id] = await queueSongs.map.get(id)
+              }
+            }
+            return { songs }
+          }
           const match = /^\/songs\/(\d+)$/.exec(path)
           if (!match) return { tracks: [] }
           const id = Number(match[1])
@@ -81,6 +92,7 @@ vi.mock('./useAuth', () => ({
     getState: () => ({
       client: authStub.status === 'authenticated' ? fakeClient : null,
       status: authStub.status,
+      backendVersion: authStub.backendVersion,
       baseUrl: 'http://srv',
       username: 'listener'
     })
@@ -88,8 +100,8 @@ vi.mock('./useAuth', () => ({
   resourceContext: () => ({ baseUrl: 'http://srv', accessToken: 'tk' })
 }))
 
-vi.mock('@/api/endpoints', () => ({
-  getSong: vi.fn(async () => null),
+vi.mock('@/api/endpoints', async (importOriginal) => ({
+  ...(await importOriginal<typeof Endpoints>()),
   getLyric: vi.fn(async () => ({})),
   reportPlayed: vi.fn(async () => undefined),
   prefetchSong: vi.fn(async () => undefined)
@@ -168,6 +180,7 @@ beforeEach(() => {
   settingsStub.uiSettings.rememberProgress = true
   settingsStub.uiSettings.autoNext = true
   authStub.status = 'authenticated'
+  authStub.backendVersion = 'v2.13.17'
   media.reset()
   // 模块级记账（attempt / consecutiveFailures / pendingSwitch）由 clearQueue 一并复位
   playerCore.getState().clearQueue()
@@ -670,7 +683,33 @@ describe('会话恢复：把一份队列摆回去', () => {
     expect(media.src).toBe('')
   })
 
-  it('游标按 id 重定位：中间一首取不回来时仍停在原来那一首', async () => {
+  it('恢复同一首歌的第二次出现后，落盘游标仍指向第二次出现', async () => {
+    settingsStub.lastQueue = [11, 12, 11]
+    settingsStub.lastQueueIndex = 2
+    queueSongs.map.set(11, song(11, { bit_rate: 984 }))
+    queueSongs.map.set(12, song(12))
+    await playerCore.getState().restoreLastQueue()
+    const state = playerCore.getState()
+    expect(state.queue[0]).not.toBe(state.queue[2])
+    expect(state.order[state.cursor]).toBe(2)
+    expect(state.currentSong()?.bit_rate).toBe(984)
+    await flushSessionState()
+    expect(patchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ lastQueue: [11, 12, 11], lastQueueIndex: 2 })
+    )
+  })
+
+  it('重复歌曲共用刷新后的元数据时，按原队列下标剔除本机文件再落盘', async () => {
+    const shared = song(11)
+    playerCore.getState().restoreQueue([shared, song(-1), song(12), shared], 3, null)
+    await flushSessionState()
+    expect(patchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ lastQueue: [11, 12, 11], lastQueueIndex: 2 })
+    )
+  })
+
+  it.each(['v2.13.15', 'v2.13.17'])('服务端 %s 缺失一首时仍停在原来那一首', async (version) => {
+    authStub.backendVersion = version
     settingsStub.lastQueue = [11, 12, 13]
     settingsStub.lastQueueIndex = 2 // 上次停在第三首
     queueSongs.map.set(11, song(11))

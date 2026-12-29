@@ -1,6 +1,6 @@
 import type { PlayMode } from '@shared/types'
 
-import { mapLimit } from './concurrency'
+import { createSongReader, type SongReaderOptions } from './song-batch'
 import { identityOrder } from '@/state/play-order'
 
 /** 当前曲前后各取多少首，保证恢复后“下一首/上一首”立即可用 */
@@ -106,26 +106,23 @@ export function mergeRestoredQueue<T>(
   return { queue, order, cursor, positions }
 }
 
-/** 在线队列恢复的请求并发上限；明显低于首页/曲库同时发出的请求量 */
-export const QUEUE_RESTORE_CONCURRENCY = 4
+export { QUEUE_RESTORE_CONCURRENCY } from './song-batch'
 
-export interface RestoreQueueRequestsOptions<T> {
+export interface RestoreQueueRequestsOptions<T> extends SongReaderOptions<T> {
   wanted: readonly number[]
   currentIndex: number
-  fetchSong: (id: number) => Promise<T | null>
-  /** 用户已换掉/清空队列时返回 false，停止后续请求和合并 */
-  isActive: () => boolean
   onBatch: (fetched: ReadonlyMap<number, T>) => void
 }
 
 /**
- * 当前曲优先的分批恢复。最多 4 个并发请求，失败按缺失处理；批次之间检查 active，
+ * 当前曲优先的分批恢复。每批一次请求，失败后退回最多 4 个并发的单曲请求。
  * 一旦用户开始另一轮播放或修改队列，就不再继续请求或合并。
  */
-export async function restoreQueueRequests<T>(
+export async function restoreQueueRequests<T extends object>(
   options: RestoreQueueRequestsOptions<T>
 ): Promise<void> {
-  const { wanted, currentIndex, fetchSong, isActive, onBatch } = options
+  const { wanted, currentIndex, isActive, onBatch } = options
+  const read = createSongReader(options)
   const total = wanted.length
   if (total === 0) return
   const initial = initialRestoreIndices(total, currentIndex)
@@ -133,16 +130,14 @@ export async function restoreQueueRequests<T>(
 
   const run = async (indices: number[]): Promise<void> => {
     if (indices.length === 0 || !isActive()) return
-    const songs = await mapLimit(indices, QUEUE_RESTORE_CONCURRENCY, async (at) => {
-      const song = await fetchSong(wanted[at]).catch(() => null)
-      return [at, song] as const
-    })
+    const songs = await read(indices.map((at) => wanted[at]))
     if (!isActive()) return
     const fetched = new Map<number, T>()
-    for (const [at, song] of songs) {
+    indices.forEach((at, index) => {
       done.add(at)
+      const song = songs[index]
       if (song) fetched.set(at, song)
-    }
+    })
     onBatch(fetched)
   }
 
