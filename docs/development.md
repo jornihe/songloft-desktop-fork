@@ -14,8 +14,8 @@
 
 | 项 | 要求 | 说明 |
 |---|---|---|
-| Node.js | **>= 22.12.0** | 主进程与渲染层都用 ES2023+；端到端巡检依赖全局 `WebSocket` |
-| pnpm | 12.x | `package.json` 的 `packageManager` 已锁 `pnpm@12.4.1` |
+| Node.js | **22.22.2+（22.x）、24.15.0+（24.x）或 26+** | 主进程与渲染层都用 ES2023+；端到端巡检依赖全局 `WebSocket` |
+| pnpm | 12.x | `package.json` 的 `packageManager` 已锁 `pnpm@12.30.1` |
 | Songloft 后端 | 默认 `http://localhost:58091` | 本仓库**不含后端**。默认管理员 `admin` / `admin` |
 
 没会话时应用不会崩：默认进免登录模式（落点是「本地文件」那一页），要连服务器点侧栏那颗

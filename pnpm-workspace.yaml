@@ -22,3 +22,12 @@ minimumReleaseAgeExclude:
   - '@vitest/mocker@5.0.4'
   - '@vitest/spy@5.0.4'
   - vitest@5.0.4
+  - minimatch@11.0.31
+
+# 同步上游的构建依赖修复，旧版 semver 和 minimatch 保留各自的兼容分支。
+overrides:
+  'semver@>=7.0.0 <7.8.6': '>=7.8.6'
+  'minimatch@>=7.0.0 <11.0.31': '>=11.0.31'
+  # tar 8 改了 extract 的接口，需和支持新接口的 node-gyp 同步升级。
+  'node-gyp@<13.2.0': '>=13.2.0'
+  'tar@>=7.0.0 <8.2.3': '>=8.2.3'

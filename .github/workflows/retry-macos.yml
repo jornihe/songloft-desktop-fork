@@ -1,0 +1,88 @@
+name: Retry macOS release
+
+# 等 Release 整轮结束，再重跑单项。整轮被用户取消时 conclusion 为 cancelled，不重试。
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: retry-macos-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry-macos:
+    if: >-
+      github.repository == 'jornihe/songloft-desktop-fork' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/release.yml' &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      # 不检出代码、不下载上游产物，也不将事件字段插入脚本。
+      - name: 仅重排失败、超时或单独取消的 macOS 构建
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import json, os, re, subprocess, sys, time
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              run = json.load(f)["workflow_run"]
+          run_id, attempt = run["id"], run["run_attempt"]
+          title = run["display_title"]
+
+          def api(path, *args):
+              return subprocess.check_output(["gh", "api", f"repos/{repo}/{path}", *args], text=True)
+
+          def skip(reason):
+              print("跳过 Mac 重试：" + reason)
+              sys.exit(0)
+
+          # 仅自动重试显式版本。手动从 main 补发较旧版本仍可正常执行，但不自动重排。
+          if not re.fullmatch(r"Release v[0-9]+\.[0-9]+\.[0-9]+", title):
+              skip("没有明确的正式版标签")
+          tag = title.split()[1]
+          if run["head_branch"] not in (tag, "main") or (run["event"] == "push" and run["head_branch"] != tag):
+              skip("不是正式发布来源")
+
+          # 单项重跑只会生成新一轮 Mac 和发布任务，其他平台取之前最后一次结果。
+          rows = json.loads(api(f"actions/runs/{run_id}/jobs?filter=all&per_page=100"))["jobs"]
+          jobs = {j["name"]: j for j in sorted(rows, key=lambda j: j["run_attempt"])}
+          mac = jobs.get("构建 macos", {})
+          if (mac.get("run_attempt") != attempt or mac.get("status") != "completed"
+                  or mac.get("conclusion") not in ("failure", "cancelled", "timed_out")):
+              skip("本轮 Mac 任务没有单独失败")
+          if any(jobs.get("构建 " + p, {}).get("conclusion") != "success" for p in ("linux", "windows")):
+              skip("其他平台尚未全部通过")
+          if jobs.get("创建 Release 并上传", {}).get("conclusion") != "skipped":
+              skip("发布任务未跳过")
+
+          def check_version():
+              if api(f"commits/{tag}", "--jq", ".sha").strip() != run["head_sha"]:
+                  skip("标签与工作流提交不一致")
+              if tag in api("releases?per_page=100", "--paginate", "--jq", ".[].tag_name").splitlines():
+                  skip("该版本已存在")
+              recent = json.loads(api(f"actions/workflows/{run['workflow_id']}/runs?per_page=100"))["workflow_runs"]
+              if not any(r["id"] == run_id for r in recent):
+                  skip("已过期的发布")
+              if any(r["display_title"] == title and r["run_number"] > run["run_number"] for r in recent):
+                  skip("同版本已有更新的发布流程")
+              latest = json.loads(api(f"actions/runs/{run_id}"))
+              if latest["run_attempt"] != attempt or latest["status"] != "completed" or latest["conclusion"] != "failure":
+                  skip("原始发布状态已改变")
+
+          check_version()
+          print(f"{tag} 等待 5 分钟后重试 Mac 构建（第 {attempt}/3 次）", flush=True)
+          time.sleep(300)
+          check_version()
+          api(f"actions/jobs/{mac['id']}/rerun", "--method", "POST")

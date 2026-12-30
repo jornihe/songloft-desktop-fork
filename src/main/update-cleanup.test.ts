@@ -132,10 +132,21 @@ describe('pruneUpdatePackages', () => {
   })
 
   it('符号链接与子目录不跟随、不删', async () => {
-    const target = join(root, 'target.deb')
+    const outside = join(root, 'outside')
+    await mkdir(outside)
+    const target = join(outside, 'target.deb')
     await writeFile(target, 'x'.repeat(10))
     const link = join(dir, 'link.deb')
-    await symlink(target, link)
+    try {
+      await symlink(target, link)
+    } catch (error) {
+      // Windows 普通用户可能无权创建文件符号链接。用目录联接验证清理不会穿透链接。
+      if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM') {
+        throw error
+      }
+      await symlink(outside, link, 'junction')
+      expect((await lstat(join(link, 'target.deb'))).isFile()).toBe(true)
+    }
     await mkdir(join(dir, 'subdir'))
     const latest = record('v1.2.0', 300)
     latest.path = await put('latest.deb')
