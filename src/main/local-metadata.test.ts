@@ -65,6 +65,68 @@ describe('lyricsFromTags', () => {
 })
 
 describe('tagsToMeta', () => {
+  // 只构造小于 128 字节的单帧标签，帧和标签的大小都只占最后一个字节。
+  function id3Tag(id: string, value: string, version = 4): Buffer {
+    const body = Buffer.from(value)
+    return Buffer.concat([
+      Buffer.from('ID3'),
+      Buffer.from([version, 0, 0, 0, 0, 0, 10 + body.length]),
+      Buffer.from(id),
+      Buffer.from([0, 0, 0, body.length, 0, 0]),
+      body
+    ])
+  }
+
+  function parseShortMp3(...tags: Buffer[]): Promise<IAudioMetadata> {
+    const frame = Buffer.alloc(417)
+    frame.set([0xff, 0xfb, 0x90, 0])
+    return parseBuffer(
+      Buffer.concat([...tags, frame, frame, frame]),
+      { mimeType: 'audio/mpeg' },
+      { duration: true }
+    )
+  }
+
+  it('同版 ID3 连续写入时只保留最后一组歌手，第一位为主唱', async () => {
+    const parsed = await parseShortMp3(
+      id3Tag('TPE1', '\x03旧署名'),
+      id3Tag('TPE1', '\x03主唱\0合唱')
+    )
+    expect(parsed.common.artists).toEqual(['主唱', '合唱'])
+    expect(tagsToMeta('/music/duet.mp3', parsed).artist).toBe('主唱')
+  })
+
+  it('从 ID3v2.3 中补零的旧版 TP1 帧读取歌手', async () => {
+    const parsed = await parseShortMp3(id3Tag('TP1\0', '\0Artist', 3))
+    expect(tagsToMeta('/music/legacy.mp3', parsed).artist).toBe('Artist')
+  })
+
+  it('跳过损坏的 FLAC 封面，继续读取后面的歌手标签', async () => {
+    const streamInfo = Buffer.alloc(34)
+    // 44.1 kHz、双声道、16 位，共 44100 个采样。
+    streamInfo.set(Buffer.from('0ac442f00000ac44', 'hex'), 10)
+    const artist = Buffer.from('ARTIST=歌手')
+    const comments = Buffer.concat([
+      Buffer.alloc(4), // 空厂商名
+      Buffer.from([1, 0, 0, 0, artist.length, 0, 0, 0]),
+      artist
+    ])
+    const flac = Buffer.concat([
+      Buffer.from('fLaC'),
+      Buffer.from([0, 0, 0, streamInfo.length]),
+      streamInfo,
+      Buffer.from([6, 0, 0, 1, 0]), // 图片块只有一个字节
+      Buffer.from([0x84, 0, 0, comments.length]),
+      comments
+    ])
+    const parsed = await parseBuffer(flac, { mimeType: 'audio/flac' }, { duration: true })
+    expect(tagsToMeta('/music/broken-cover.flac', parsed)).toMatchObject({
+      artist: '歌手',
+      duration: 1,
+      coverDataUrl: null
+    })
+  })
+
   it.each(['©lyr', 'LYRICS', 'UNSYNCEDLYRICS', 'WM/Lyrics', 'WM/Lyrics_Synchronised'])(
     '保留 %s 的原始带偏移歌词，忽略其他字段的时间码',
     (id) => {
@@ -85,21 +147,7 @@ describe('tagsToMeta', () => {
 
   it('从短 MP3 的 USLT 读出原始偏移、逐字歌词和重复时间戳', async () => {
     const lrc = '[offset:+250]\n[0:01:235]<00:01.235>甲<00:01.567>乙\n[00:03.00][00:04.20]丙'
-    // ID3v2.4，帧和标签都小于 128 字节，大小只需最后一个字节。
-    const body = Buffer.from('\x03zho\0' + lrc)
-    const uslt = Buffer.concat([
-      Buffer.from('USLT'),
-      Buffer.from([0, 0, 0, body.length, 0, 0]),
-      body
-    ])
-    const header = Buffer.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, uslt.length])
-    const frame = Buffer.alloc(417)
-    frame.set([0xff, 0xfb, 0x90, 0])
-    const parsed = await parseBuffer(
-      Buffer.concat([header, uslt, frame, frame, frame]),
-      { mimeType: 'audio/mpeg' },
-      { duration: true }
-    )
+    const parsed = await parseShortMp3(id3Tag('USLT', '\x03zho\0' + lrc))
     const meta = tagsToMeta('/music/short.mp3', parsed)
     expect(meta.duration).toBeCloseTo((3 * 1152) / 44100, 6)
     expect(meta.lyrics).toBe(lrc)
